@@ -1,0 +1,3 @@
+$kind: collection
+description: Endpoint yang memerlukan authentication token
+order: 2000

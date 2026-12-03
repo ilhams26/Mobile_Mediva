@@ -1,0 +1,3 @@
+$kind: collection
+description: Endpoint publik yang tidak memerlukan authentication
+order: 1000
