@@ -4,6 +4,7 @@ import '../config/api_config.dart';
 import '../models/medicine.dart';
 import '../services/cart_service.dart';
 import '../utils/currency_formatter.dart';
+import '../widgets/shimmer_skeleton.dart';
 import 'upload_resep_screen.dart';
 
 class ObatDetailScreen extends StatelessWidget {
@@ -38,6 +39,10 @@ class ObatDetailScreen extends StatelessWidget {
                       imageUrl,
                       headers: ApiConfig.imageHeaders,
                       fit: BoxFit.cover,
+                      loadingBuilder: (context, child, loadingProgress) {
+                        if (loadingProgress == null) return child;
+                        return const ImageShimmerBox();
+                      },
                       errorBuilder: (context, error, stackTrace) => const Icon(
                         Icons.medication_liquid,
                         size: 100,

@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../models/order.dart';
 import '../services/api_service.dart';
 import '../services/order_service.dart';
+import '../utils/confirm_dialog.dart';
 import '../utils/currency_formatter.dart';
+import '../widgets/shimmer_skeleton.dart';
 
 class OrderScreen extends StatefulWidget {
   const OrderScreen({super.key});
@@ -62,30 +64,17 @@ class _OrderScreenState extends State<OrderScreen> {
   }
 
   Future<void> _handleCancelOrder(Order order) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Batalkan Pesanan'),
-        content: Text(
-          'Apakah Anda yakin ingin membatalkan pesanan ${order.orderCode}?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Tidak'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text(
-              'Ya, Batalkan',
-              style: TextStyle(color: Colors.red),
-            ),
-          ),
-        ],
-      ),
+    final confirmed = await showDestructiveConfirmDialog(
+      context,
+      title: 'Batalkan Pesanan',
+      message:
+          'Apakah Anda yakin ingin membatalkan pesanan ${order.orderCode}? Tindakan ini tidak dapat dibatalkan.',
+      cancelLabel: 'Tidak',
+      confirmLabel: 'Ya, Batalkan',
+      icon: Icons.cancel_outlined,
     );
 
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
 
     final result = await ApiService.cancelOrder(order.id);
     if (!mounted) return;
@@ -125,8 +114,11 @@ class _OrderScreenState extends State<OrderScreen> {
           ),
         ),
         body: _isLoading
-            ? Center(
-                child: CircularProgressIndicator(color: colorScheme.primary),
+            ? const TabBarView(
+                children: [
+                  OrderListSkeleton(),
+                  OrderListSkeleton(),
+                ],
               )
             : TabBarView(
                 children: [

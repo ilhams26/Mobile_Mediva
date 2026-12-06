@@ -10,6 +10,7 @@ import '../services/api_service.dart';
 import '../services/cart_service.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/ai_chat_bottom_sheet.dart';
+import '../widgets/shimmer_skeleton.dart';
 import 'cart_screen.dart';
 import 'notification_screen.dart';
 import 'obat_detail_screen.dart';
@@ -25,7 +26,9 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Medicine> medicines = [];
   List<Medicine> recommendations = [];
   List<MedicineCategory> categories = [];
-  bool isLoading = true;
+  bool _isInitialLoading = true;
+  bool _isCatalogLoading = true;
+  bool _hasLoadedProfile = false;
   int unreadNotifCount = 0;
 
   String? currentSearch;
@@ -33,6 +36,9 @@ class _HomeScreenState extends State<HomeScreen> {
   String namaUser = "Pengguna";
 
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  bool _isSearchHovered = false;
+  bool _isSearchFocused = false;
   Timer? _searchDebounce;
 
   void _showChatSheet() {
@@ -49,12 +55,22 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _searchFocusNode.addListener(_onSearchFocusChanged);
     _fetchData();
+  }
+
+  void _onSearchFocusChanged() {
+    if (!mounted) return;
+    setState(() {
+      _isSearchFocused = _searchFocusNode.hasFocus;
+    });
   }
 
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    _searchFocusNode.removeListener(_onSearchFocusChanged);
+    _searchFocusNode.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -71,7 +87,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _fetchCatalogOnly() async {
     if (!mounted) return;
-    setState(() => isLoading = true);
+    setState(() => _isCatalogLoading = true);
     final data = await ApiService.getMedicines(
       search: currentSearch,
       kategoriId: currentKategoriId,
@@ -79,12 +95,17 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     setState(() {
       medicines = data;
-      isLoading = false;
+      _isCatalogLoading = false;
     });
   }
 
   Future<void> _fetchData({bool reloadCategories = true}) async {
-    setState(() => isLoading = true);
+    setState(() {
+      _isCatalogLoading = true;
+      if (reloadCategories) {
+        _isInitialLoading = true;
+      }
+    });
     final unreadCount = await ApiService.getUnreadNotificationCount();
     final profileData = await ApiService.getProfile();
     final categoryData = (reloadCategories || categories.isEmpty)
@@ -102,12 +123,14 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       if (profileData != null) {
         namaUser = profileData.username;
+        _hasLoadedProfile = true;
       }
       categories = categoryData;
       recommendations = recommendationData;
       medicines = data;
       unreadNotifCount = unreadCount;
-      isLoading = false;
+      _isInitialLoading = false;
+      _isCatalogLoading = false;
     });
   }
 
@@ -173,41 +196,98 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                "Halo, $namaUser!",
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+              _isInitialLoading && !_hasLoadedProfile
+                  ? const HomeGreetingSkeleton()
+                  : Text(
+                      "Halo, $namaUser!",
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
               const SizedBox(height: 20),
-              TextField(
-                controller: _searchController,
-                onChanged: _onSearchChanged,
-                textInputAction: TextInputAction.search,
-                onSubmitted: (value) {
-                  _searchDebounce?.cancel();
-                  currentSearch = value;
-                  _fetchCatalogOnly();
+              Builder(
+                builder: (context) {
+                  final isTyping = _searchController.text.isNotEmpty;
+                  final isSearchActive =
+                      _isSearchHovered || _isSearchFocused || isTyping;
+                  final searchFillColor = isSearchActive
+                      ? (isDark ? const Color(0xFF283241) : Colors.white)
+                      : (isDark
+                          ? const Color(0xFF1F242C)
+                          : const Color(0xFFF1F5F9));
+                  final borderColor = colorScheme.primary;
+
+                  return MouseRegion(
+                    onEnter: (_) => setState(() => _isSearchHovered = true),
+                    onExit: (_) => setState(() => _isSearchHovered = false),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        boxShadow: isSearchActive
+                            ? [
+                                BoxShadow(
+                                  color: borderColor.withValues(alpha: 0.16),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ]
+                            : const [],
+                      ),
+                      child: TextField(
+                        controller: _searchController,
+                        focusNode: _searchFocusNode,
+                        onChanged: _onSearchChanged,
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (value) {
+                          _searchDebounce?.cancel();
+                          currentSearch = value;
+                          _fetchCatalogOnly();
+                        },
+                        decoration: InputDecoration(
+                          hintText: 'Cari obat atau keluhan',
+                          filled: true,
+                          fillColor: searchFillColor,
+                          hoverColor: isDark
+                              ? const Color(0xFF283241)
+                              : Colors.white,
+                          prefixIcon: Icon(Icons.search, color: borderColor),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(
+                              color: isSearchActive
+                                  ? borderColor
+                                  : borderColor.withValues(alpha: 0.8),
+                              width: isSearchActive ? 2.0 : 1.5,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(
+                              color: borderColor,
+                              width: 2.2,
+                            ),
+                          ),
+                          suffixIcon: (currentSearch != null &&
+                                  currentSearch!.trim().isNotEmpty)
+                              ? IconButton(
+                                  icon: const Icon(Icons.close),
+                                  onPressed: () {
+                                    _searchDebounce?.cancel();
+                                    _searchController.clear();
+                                    setState(() {
+                                      currentSearch = null;
+                                    });
+                                    _fetchCatalogOnly();
+                                  },
+                                )
+                              : null,
+                        ),
+                      ),
+                    ),
+                  );
                 },
-                decoration: InputDecoration(
-                  hintText: 'Cari obat atau keluhan (cth: demam, maag)...',
-                  prefixIcon: Icon(Icons.search, color: colorScheme.primary),
-                  suffixIcon: (currentSearch != null &&
-                          currentSearch!.trim().isNotEmpty)
-                      ? IconButton(
-                          icon: const Icon(Icons.close),
-                          onPressed: () {
-                            _searchDebounce?.cancel();
-                            _searchController.clear();
-                            setState(() {
-                              currentSearch = null;
-                            });
-                            _fetchCatalogOnly();
-                          },
-                        )
-                      : null,
-                ),
               ),
               const SizedBox(height: 25),
               const Text(
@@ -220,17 +300,18 @@ class _HomeScreenState extends State<HomeScreen> {
                 height: 180,
                 child: Builder(
                   builder: (context) {
+                    if (_isInitialLoading) {
+                      return const HomeRecommendationSkeleton();
+                    }
                     final displayedRecommendations =
                         recommendations.isNotEmpty
                             ? recommendations
                             : medicines.take(5).toList();
                     if (displayedRecommendations.isEmpty) {
-                      return Center(
+                      return const Center(
                         child: Text(
-                          isLoading
-                              ? "Memuat rekomendasi..."
-                              : "Belum ada rekomendasi obat.",
-                          style: const TextStyle(color: Colors.grey),
+                          "Belum ada rekomendasi obat.",
+                          style: TextStyle(color: Colors.grey),
                         ),
                       );
                     }
@@ -254,7 +335,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               color: colorScheme.surface,
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
-                                color: colorScheme.primary.withOpacity(0.5),
+                                color: colorScheme.primary.withValues(alpha: 0.5),
                               ),
                             ),
                             child: Column(
@@ -271,6 +352,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                             headers: ApiConfig.imageHeaders,
                                             width: double.infinity,
                                             fit: BoxFit.cover,
+                                            loadingBuilder: (
+                                              context,
+                                              child,
+                                              loadingProgress,
+                                            ) {
+                                              if (loadingProgress == null) {
+                                                return child;
+                                              }
+                                              return const ImageShimmerBox();
+                                            },
                                             errorBuilder: (_, __, ___) =>
                                                 const Center(
                                               child: Icon(
@@ -329,20 +420,27 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(height: 12),
               SizedBox(
                 height: 40,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    _buildCategoryChip("Semua", null, colorScheme, isDark),
-                    ...categories.map(
-                      (kategori) => _buildCategoryChip(
-                        kategori.nama,
-                        kategori.id,
-                        colorScheme,
-                        isDark,
+                child: _isInitialLoading && categories.isEmpty
+                    ? const HomeCategorySkeleton()
+                    : ListView(
+                        scrollDirection: Axis.horizontal,
+                        children: [
+                          _buildCategoryChip(
+                            "Semua",
+                            null,
+                            colorScheme,
+                            isDark,
+                          ),
+                          ...categories.map(
+                            (kategori) => _buildCategoryChip(
+                              kategori.nama,
+                              kategori.id,
+                              colorScheme,
+                              isDark,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
-                ),
               ),
               const SizedBox(height: 25),
               const Text(
@@ -350,10 +448,15 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 15),
-              isLoading
-                  ? const Center(child: CircularProgressIndicator())
+              _isCatalogLoading
+                  ? const HomeCatalogGridSkeleton()
                   : medicines.isEmpty
-                  ? const Center(child: Text("Obat tidak ditemukan"))
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 32),
+                        child: Text("Obat tidak ditemukan"),
+                      ),
+                    )
                   : GridView.builder(
                       physics: const NeverScrollableScrollPhysics(),
                       shrinkWrap: true,
@@ -397,6 +500,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                             headers: ApiConfig.imageHeaders,
                                             width: double.infinity,
                                             fit: BoxFit.cover,
+                                            loadingBuilder: (
+                                              context,
+                                              child,
+                                              loadingProgress,
+                                            ) {
+                                              if (loadingProgress == null) {
+                                                return child;
+                                              }
+                                              return const ImageShimmerBox();
+                                            },
                                             errorBuilder:
                                                 (context, error, stackTrace) =>
                                                     const Center(

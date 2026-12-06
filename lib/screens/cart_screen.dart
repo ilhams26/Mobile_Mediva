@@ -5,7 +5,9 @@ import '../models/resep_item.dart';
 import '../services/api_service.dart';
 import '../services/cart_service.dart';
 import '../services/order_service.dart';
+import '../utils/confirm_dialog.dart';
 import '../utils/currency_formatter.dart';
+import '../widgets/shimmer_skeleton.dart';
 import 'upload_resep_screen.dart';
 
 class CartScreen extends StatefulWidget {
@@ -173,10 +175,7 @@ class _CartScreenState extends State<CartScreen> {
                         ],
                       ),
                       if (loadingReseps)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8),
-                          child: Center(child: CircularProgressIndicator()),
-                        )
+                        const DropdownFieldSkeleton()
                       else if (reseps.isEmpty)
                         const Text(
                           "Belum ada resep terunggah. Silakan upload resep terlebih dahulu.",
@@ -297,7 +296,9 @@ class _CartScreenState extends State<CartScreen> {
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
       ),
-      body: cartItems.isEmpty
+      body: isLoading
+          ? const CartListSkeleton()
+          : cartItems.isEmpty
           ? Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -385,13 +386,25 @@ class _CartScreenState extends State<CartScreen> {
                                   Icons.remove_circle_outline,
                                   color: Colors.redAccent,
                                 ),
-                                onPressed: () {
+                                onPressed: () async {
                                   if (item.qty > 1) {
                                     item.qty--;
+                                    _updateCartData();
                                   } else {
+                                    final confirmed =
+                                        await showDestructiveConfirmDialog(
+                                      context,
+                                      title: 'Hapus dari Keranjang',
+                                      message:
+                                          'Hapus ${item.nama} dari keranjang belanja Anda?',
+                                      cancelLabel: 'Batal',
+                                      confirmLabel: 'Ya, Hapus',
+                                      icon: Icons.delete_outline_rounded,
+                                    );
+                                    if (!confirmed || !mounted) return;
                                     cartItems.removeAt(index);
+                                    _updateCartData();
                                   }
-                                  _updateCartData();
                                 },
                               ),
                               Text(
