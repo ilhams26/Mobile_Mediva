@@ -1,9 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../models/user_profile.dart';
 import '../services/api_service.dart';
-import '../services/http_client.dart';
-import 'login_screen.dart';
+import '../utils/confirm_dialog.dart';
+import '../widgets/user_avatar_widget.dart';
 
 class EditProfileScreen extends StatefulWidget {
   final UserProfile? userData;
@@ -14,18 +16,15 @@ class EditProfileScreen extends StatefulWidget {
 }
 
 class _EditProfileScreenState extends State<EditProfileScreen> {
-  // Controller Profil
-  late TextEditingController nameController;
-  late TextEditingController dobController;
-  String? selectedGender;
+  late TextEditingController _nameController;
+  late TextEditingController _dobController;
+  String? _selectedGender;
 
-  // Controller Password
-  TextEditingController oldPassController = TextEditingController();
-  TextEditingController newPassController = TextEditingController();
-  TextEditingController confirmPassController = TextEditingController();
-  bool _isObscureOld = true;
-  bool _isObscureNew = true;
-  bool _isObscureConfirm = true;
+  String? _currentAvatarUrl;
+  Uint8List? _previewAvatarBytes;
+  bool _isUploadingAvatar = false;
+  bool _isSavingProfile = false;
+  bool _hasChanges = false;
 
   @override
   void initState() {
@@ -33,278 +32,270 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     String tglLahir = widget.userData?.tanggalLahir ?? '';
     if (tglLahir.contains('T')) tglLahir = tglLahir.split('T')[0];
 
-    nameController = TextEditingController(text: widget.userData?.username);
-    dobController = TextEditingController(text: tglLahir);
+    _nameController = TextEditingController(text: widget.userData?.username);
+    _dobController = TextEditingController(text: tglLahir);
+    _currentAvatarUrl = widget.userData?.avatarUrl;
 
     String? genderAsli = widget.userData?.jenisKelamin;
     if (genderAsli != null &&
         (genderAsli.toUpperCase() == 'L' || genderAsli.toUpperCase() == 'P')) {
-      selectedGender = genderAsli.toUpperCase();
+      _selectedGender = genderAsli.toUpperCase();
     }
   }
 
   @override
   void dispose() {
-    nameController.dispose();
-    dobController.dispose();
-    oldPassController.dispose();
-    newPassController.dispose();
-    confirmPassController.dispose();
+    _nameController.dispose();
+    _dobController.dispose();
     super.dispose();
   }
 
-  void _simpanProfil() async {
-    final username = nameController.text.trim();
-    if (username.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Nama / Username tidak boleh kosong.'),
-          backgroundColor: Colors.red,
-        ),
-      );
+  void _showSnack(String message, Color color) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: color),
+    );
+  }
+
+  Future<void> _handleAvatarAction() async {
+    if (_isUploadingAvatar) return;
+
+    final pick = await showAvatarPickerSheet(
+      context,
+      hasExistingAvatar:
+          (_currentAvatarUrl != null && _currentAvatarUrl!.isNotEmpty) ||
+              _previewAvatarBytes != null,
+    );
+
+    if (!mounted || pick == null) return;
+
+    if (pick.errorMessage != null) {
+      _showSnack(pick.errorMessage!, Colors.red);
       return;
     }
 
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Menyimpan profil...')));
-
-    final result = await ApiService.updateProfile(
-      username: username,
-      tanggalLahir: dobController.text.trim(),
-      jenisKelamin: selectedGender,
-    );
-
-    if (!mounted) return;
-
-    if (result.success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(result.message),
-          backgroundColor: Colors.green,
-        ),
+    if (pick.removeAvatar) {
+      final confirmed = await showDestructiveConfirmDialog(
+        context,
+        title: 'Hapus Foto Profil',
+        message: 'Apakah Anda yakin ingin menghapus foto profil saat ini?',
+        cancelLabel: 'Batal',
+        confirmLabel: 'Ya, Hapus',
+        icon: Icons.delete_outline_rounded,
       );
-      Navigator.pop(context, true); // Kembali bawa nilai true
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(result.message),
-          backgroundColor: Colors.red,
-        ),
+      if (!confirmed || !mounted) return;
+
+      setState(() => _isUploadingAvatar = true);
+      final result = await ApiService.deleteAvatar();
+      if (!mounted) return;
+      setState(() {
+        _isUploadingAvatar = false;
+        if (result.success) {
+          _currentAvatarUrl = null;
+          _previewAvatarBytes = null;
+          _hasChanges = true;
+        }
+      });
+      _showSnack(result.message, result.success ? Colors.green : Colors.red);
+      return;
+    }
+
+    if (pick.hasFile) {
+      setState(() {
+        _previewAvatarBytes = pick.bytes;
+        _isUploadingAvatar = true;
+      });
+
+      final result = await ApiService.uploadAvatar(
+        bytes: pick.bytes!,
+        filename: pick.filename!,
       );
+
+      if (!mounted) return;
+      setState(() {
+        _isUploadingAvatar = false;
+        if (result.success) {
+          final updated = result.data != null
+              ? UserProfile.fromJson(result.data!)
+              : null;
+          if (updated?.avatarUrl != null) {
+            _currentAvatarUrl = updated!.avatarUrl;
+            _previewAvatarBytes = null;
+          }
+          _hasChanges = true;
+        } else {
+          _previewAvatarBytes = null;
+        }
+      });
+
+      _showSnack(result.message, result.success ? Colors.green : Colors.red);
     }
   }
 
-  void _simpanPassword() async {
-    if (oldPassController.text.isEmpty ||
-        newPassController.text.isEmpty ||
-        confirmPassController.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Isi semua kolom password!'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-    if (newPassController.text.length < 8) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Password baru minimal 8 karakter!'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-    if (newPassController.text != confirmPassController.text) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Konfirmasi password tidak cocok!'),
-          backgroundColor: Colors.red,
-        ),
-      );
+  Future<void> _simpanProfil() async {
+    if (_isSavingProfile) return;
+
+    final username = _nameController.text.trim();
+    if (username.isEmpty) {
+      _showSnack('Nama / Username tidak boleh kosong.', Colors.red);
       return;
     }
 
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Mengubah password...')));
+    setState(() => _isSavingProfile = true);
 
-    final result = await ApiService.changePassword(
-      currentPassword: oldPassController.text,
-      password: newPassController.text,
-      passwordConfirmation: confirmPassController.text,
+    final result = await ApiService.updateProfile(
+      username: username,
+      tanggalLahir: _dobController.text.trim(),
+      jenisKelamin: _selectedGender,
     );
 
     if (!mounted) return;
+    setState(() => _isSavingProfile = false);
 
     if (result.success) {
-      await HttpClient.clearToken();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(result.message),
-          backgroundColor: Colors.green,
-        ),
-      );
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (context) => const LoginScreen()),
-        (route) => false,
-      );
+      _showSnack(result.message, Colors.green);
+      Navigator.pop(context, true);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(result.message),
-          backgroundColor: Colors.red,
-        ),
-      );
+      _showSnack(result.message, Colors.red);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
-    final parsedDob = DateTime.tryParse(dobController.text);
+    final parsedDob = DateTime.tryParse(_dobController.text);
     final initialDob = (parsedDob != null && !parsedDob.isAfter(yesterday))
         ? parsedDob
         : DateTime(2000, 1, 1);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text("Edit Profil & Keamanan")),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // --- KARTU EDIT PROFIL ---
-            const Text(
-              "Data Pribadi",
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 15),
-            TextField(
-              controller: nameController,
-              decoration: const InputDecoration(
-                labelText: 'Nama Lengkap',
-                prefixIcon: Icon(Icons.person),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          Navigator.pop(context, _hasChanges);
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text(
+            'Edit Profil',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // --- BAGIAN FOTO PROFIL ---
+              Center(
+                child: Column(
+                  children: [
+                    UserAvatarWidget(
+                      avatarUrl: _currentAvatarUrl,
+                      previewBytes: _previewAvatarBytes,
+                      radius: 54,
+                      showEditBadge: true,
+                      isUploading: _isUploadingAvatar,
+                      onTap: _handleAvatarAction,
+                    ),
+                    const SizedBox(height: 10),
+                    TextButton.icon(
+                      onPressed:
+                          _isUploadingAvatar ? null : _handleAvatarAction,
+                      icon: Icon(
+                        Icons.photo_camera_outlined,
+                        size: 18,
+                        color: colorScheme.primary,
+                      ),
+                      label: Text(
+                        _isUploadingAvatar
+                            ? 'Mengunggah foto...'
+                            : 'Ubah Foto Profil',
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 15),
-            TextField(
-              controller: dobController,
-              readOnly: true,
-              decoration: const InputDecoration(
-                labelText: 'Tanggal Lahir',
-                prefixIcon: Icon(Icons.calendar_today),
+              const SizedBox(height: 16),
+
+              // --- DATA PRIBADI ---
+              const Text(
+                'Data Pribadi',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
-              onTap: () async {
-                DateTime? pickedDate = await showDatePicker(
-                  context: context,
-                  initialDate: initialDob,
-                  firstDate: DateTime(1950),
-                  lastDate: yesterday,
-                );
-                if (pickedDate != null) {
-                  setState(
-                    () => dobController.text =
-                        "${pickedDate.year}-${pickedDate.month.toString().padLeft(2, '0')}-${pickedDate.day.toString().padLeft(2, '0')}",
+              const SizedBox(height: 15),
+              TextField(
+                controller: _nameController,
+                enabled: !_isSavingProfile,
+                decoration: const InputDecoration(
+                  labelText: 'Nama Lengkap',
+                  prefixIcon: Icon(Icons.person),
+                ),
+              ),
+              const SizedBox(height: 15),
+              TextField(
+                controller: _dobController,
+                readOnly: true,
+                enabled: !_isSavingProfile,
+                decoration: const InputDecoration(
+                  labelText: 'Tanggal Lahir',
+                  prefixIcon: Icon(Icons.calendar_today),
+                ),
+                onTap: () async {
+                  DateTime? pickedDate = await showDatePicker(
+                    context: context,
+                    initialDate: initialDob,
+                    firstDate: DateTime(1950),
+                    lastDate: yesterday,
                   );
-                }
-              },
-            ),
-            const SizedBox(height: 15),
-            DropdownButtonFormField<String>(
-              initialValue: selectedGender,
-              decoration: const InputDecoration(
-                labelText: 'Jenis Kelamin',
-                prefixIcon: Icon(Icons.wc),
+                  if (pickedDate != null) {
+                    setState(
+                      () => _dobController.text =
+                          "${pickedDate.year}-${pickedDate.month.toString().padLeft(2, '0')}-${pickedDate.day.toString().padLeft(2, '0')}",
+                    );
+                  }
+                },
               ),
-              items: const [
-                DropdownMenuItem(value: 'L', child: Text("Laki-laki")),
-                DropdownMenuItem(value: 'P', child: Text("Perempuan")),
-              ],
-              onChanged: (val) => setState(() => selectedGender = val),
-            ),
-            const SizedBox(height: 15),
-            SizedBox(
-              width: double.infinity,
-              height: 45,
-              child: ElevatedButton(
-                onPressed: _simpanProfil,
-                child: const Text("Simpan Profil"),
+              const SizedBox(height: 15),
+              DropdownButtonFormField<String>(
+                initialValue: _selectedGender,
+                decoration: const InputDecoration(
+                  labelText: 'Jenis Kelamin',
+                  prefixIcon: Icon(Icons.wc),
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'L', child: Text('Laki-laki')),
+                  DropdownMenuItem(value: 'P', child: Text('Perempuan')),
+                ],
+                onChanged: _isSavingProfile
+                    ? null
+                    : (val) => setState(() => _selectedGender = val),
               ),
-            ),
-
-            const Divider(height: 50, thickness: 1),
-
-            // --- KARTU GANTI PASSWORD ---
-            const Text(
-              "Ganti Password",
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 15),
-            TextField(
-              controller: oldPassController,
-              obscureText: _isObscureOld,
-              decoration: InputDecoration(
-                labelText: 'Password Lama',
-                prefixIcon: const Icon(Icons.lock_outline),
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _isObscureOld ? Icons.visibility_off : Icons.visibility,
-                  ),
-                  onPressed: () =>
-                      setState(() => _isObscureOld = !_isObscureOld),
+              const SizedBox(height: 22),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: _isSavingProfile ? null : _simpanProfil,
+                  child: _isSavingProfile
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text(
+                          'Simpan Profil',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
                 ),
               ),
-            ),
-            const SizedBox(height: 15),
-            TextField(
-              controller: newPassController,
-              obscureText: _isObscureNew,
-              decoration: InputDecoration(
-                labelText: 'Password Baru (min. 8 karakter)',
-                prefixIcon: const Icon(Icons.lock),
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _isObscureNew ? Icons.visibility_off : Icons.visibility,
-                  ),
-                  onPressed: () =>
-                      setState(() => _isObscureNew = !_isObscureNew),
-                ),
-              ),
-            ),
-            const SizedBox(height: 15),
-            TextField(
-              controller: confirmPassController,
-              obscureText: _isObscureConfirm,
-              decoration: InputDecoration(
-                labelText: 'Konfirmasi Password Baru',
-                prefixIcon: const Icon(Icons.lock_reset),
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _isObscureConfirm ? Icons.visibility_off : Icons.visibility,
-                  ),
-                  onPressed: () =>
-                      setState(() => _isObscureConfirm = !_isObscureConfirm),
-                ),
-              ),
-            ),
-            const SizedBox(height: 15),
-            SizedBox(
-              width: double.infinity,
-              height: 45,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red.shade400,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: _simpanPassword,
-                child: const Text("Ubah Password"),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

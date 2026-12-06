@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/notification_item.dart';
 import '../services/api_service.dart';
 import '../services/cart_service.dart';
+import '../widgets/shimmer_skeleton.dart';
 
 class NotificationScreen extends StatefulWidget {
   const NotificationScreen({super.key});
@@ -53,7 +54,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
         ),
       ),
       body: isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const NotificationListSkeleton()
           : notifications.isEmpty
               ? Center(
                   child: Column(

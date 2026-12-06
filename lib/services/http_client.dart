@@ -124,7 +124,17 @@ class HttpClient {
     return http.patch(uri, headers: headers, body: body);
   }
 
-  /// HTTP Multipart POST untuk upload file.
+  /// HTTP DELETE request.
+  static Future<http.Response> delete(
+    String endpoint, {
+    bool authenticated = true,
+  }) async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}$endpoint');
+    final headers = await _buildHeaders(authenticated: authenticated);
+    return http.delete(uri, headers: headers);
+  }
+
+  /// HTTP Multipart POST untuk upload file berbasis path (mobile/desktop).
   static Future<http.Response> uploadFile(
     String endpoint, {
     required String fileField,
@@ -146,6 +156,36 @@ class HttpClient {
     }
 
     request.files.add(await http.MultipartFile.fromPath(fileField, filePath));
+
+    final streamedResponse = await request.send();
+    return http.Response.fromStream(streamedResponse);
+  }
+
+  /// HTTP Multipart POST untuk upload file berbasis bytes (mendukung Android, iOS, & Web).
+  static Future<http.Response> uploadBytes(
+    String endpoint, {
+    required String fileField,
+    required List<int> bytes,
+    required String filename,
+    Map<String, String>? fields,
+  }) async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}$endpoint');
+    final token = await _getToken();
+
+    final request = http.MultipartRequest('POST', uri);
+    request.headers['Accept'] = 'application/json';
+    request.headers['ngrok-skip-browser-warning'] = 'true';
+    if (token != null) {
+      request.headers['Authorization'] = 'Bearer $token';
+    }
+
+    if (fields != null) {
+      request.fields.addAll(fields);
+    }
+
+    request.files.add(
+      http.MultipartFile.fromBytes(fileField, bytes, filename: filename),
+    );
 
     final streamedResponse = await request.send();
     return http.Response.fromStream(streamedResponse);

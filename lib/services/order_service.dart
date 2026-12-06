@@ -107,7 +107,7 @@ class OrderService {
         order: order,
         message: paid == true
             ? 'Pembayaran untuk ${order.orderCode} telah diproses.'
-            : 'Pesanan ${order.orderCode} menunggu pembayaran Midtrans (batas 15 menit).',
+            : 'Pesanan ${order.orderCode} menunggu pembayaran online (batas 15 menit).',
       );
     } catch (e) {
       return const CheckoutResult(
@@ -122,6 +122,14 @@ class OrderService {
     BuildContext context,
     Order order,
   ) async {
+    if (order.isPaymentExpired) {
+      return const CheckoutResult(
+        success: false,
+        errorMessage:
+            'Batas waktu pembayaran telah habis. Pesanan otomatis dibatalkan.',
+      );
+    }
+
     try {
       final payRes = await ApiService.payOrderMidtrans(order.id);
       if (!payRes.success || payRes.data == null) {

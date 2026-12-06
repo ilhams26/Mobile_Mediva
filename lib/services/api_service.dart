@@ -11,6 +11,7 @@ import '../models/notification_item.dart';
 import '../models/order.dart';
 import '../models/resep_item.dart';
 import '../models/user_profile.dart';
+import 'ai_chat_service.dart';
 import 'http_client.dart';
 
 class ApiService {
@@ -411,6 +412,7 @@ class ApiService {
       debugPrint('Error Logout: $e');
     } finally {
       await HttpClient.clearToken();
+      AiChatService.instance.clearSession();
     }
   }
 
@@ -484,6 +486,81 @@ class ApiService {
       );
     } catch (e) {
       debugPrint('Error Update Profile: $e');
+      return const ApiResult(
+        success: false,
+        message: 'Gagal terhubung ke server.',
+        statusCode: 500,
+      );
+    }
+  }
+
+  /// Unggah atau ganti foto profil pengguna (`POST /api/profile/avatar`).
+  static Future<ApiResult> uploadAvatar({
+    required List<int> bytes,
+    required String filename,
+  }) async {
+    try {
+      final response = await HttpClient.uploadBytes(
+        '/profile/avatar',
+        fileField: 'avatar',
+        bytes: bytes,
+        filename: filename,
+      );
+
+      final body = _decodeMap(response.body);
+      final payload = body['data'] is Map<String, dynamic>
+          ? body['data'] as Map<String, dynamic>
+          : null;
+
+      if (response.statusCode == 200) {
+        return ApiResult(
+          success: true,
+          message: body['message']?.toString() ?? 'Foto profil berhasil diperbarui.',
+          data: payload,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResult(
+        success: false,
+        message: _extractErrorMessage(body, 'Gagal mengunggah foto profil.'),
+        statusCode: response.statusCode,
+      );
+    } catch (e) {
+      debugPrint('Error Upload Avatar: $e');
+      return const ApiResult(
+        success: false,
+        message: 'Gagal terhubung ke server.',
+        statusCode: 500,
+      );
+    }
+  }
+
+  /// Hapus foto profil pengguna (`DELETE /api/profile/avatar`).
+  static Future<ApiResult> deleteAvatar() async {
+    try {
+      final response = await HttpClient.delete('/profile/avatar');
+      final body = _decodeMap(response.body);
+      final payload = body['data'] is Map<String, dynamic>
+          ? body['data'] as Map<String, dynamic>
+          : null;
+
+      if (response.statusCode == 200) {
+        return ApiResult(
+          success: true,
+          message: body['message']?.toString() ?? 'Foto profil berhasil dihapus.',
+          data: payload,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResult(
+        success: false,
+        message: _extractErrorMessage(body, 'Gagal menghapus foto profil.'),
+        statusCode: response.statusCode,
+      );
+    } catch (e) {
+      debugPrint('Error Delete Avatar: $e');
       return const ApiResult(
         success: false,
         message: 'Gagal terhubung ke server.',

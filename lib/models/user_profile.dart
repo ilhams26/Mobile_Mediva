@@ -1,3 +1,5 @@
+import '../config/api_config.dart';
+
 /// Model profil pengguna dari API `/profile`.
 class UserProfile {
   final int id;
@@ -6,6 +8,7 @@ class UserProfile {
   final String? tanggalLahir;
   final String? jenisKelamin;
   final String? role;
+  final String? avatar;
 
   const UserProfile({
     required this.id,
@@ -14,7 +17,11 @@ class UserProfile {
     this.tanggalLahir,
     this.jenisKelamin,
     this.role,
+    this.avatar,
   });
+
+  /// URL foto profil penuh yang sudah dinormalisasi terhadap host aktif.
+  String? get avatarUrl => ApiConfig.resolveImageUrl(avatar);
 
   /// Format nomor HP tanpa awalan '0' untuk ditampilkan dengan prefix +62.
   String get formattedPhone {
@@ -30,6 +37,7 @@ class UserProfile {
       tanggalLahir: json['tanggal_lahir']?.toString(),
       jenisKelamin: json['jenis_kelamin']?.toString(),
       role: json['role']?.toString(),
+      avatar: json['avatar']?.toString(),
     );
   }
 }
