@@ -1,10 +1,11 @@
-/// Model profil pengguna dari API `/me`.
+/// Model profil pengguna dari API `/profile`.
 class UserProfile {
   final int id;
   final String username;
   final String? noHp;
   final String? tanggalLahir;
   final String? jenisKelamin;
+  final String? role;
 
   const UserProfile({
     required this.id,
@@ -12,6 +13,7 @@ class UserProfile {
     this.noHp,
     this.tanggalLahir,
     this.jenisKelamin,
+    this.role,
   });
 
   /// Format nomor HP tanpa awalan '0' untuk ditampilkan dengan prefix +62.
@@ -24,9 +26,10 @@ class UserProfile {
     return UserProfile(
       id: json['id'] is int ? json['id'] : int.parse(json['id'].toString()),
       username: json['username'] ?? 'User',
-      noHp: json['no_hp'],
-      tanggalLahir: json['tanggal_lahir'],
-      jenisKelamin: json['jenis_kelamin'],
+      noHp: json['no_hp']?.toString(),
+      tanggalLahir: json['tanggal_lahir']?.toString(),
+      jenisKelamin: json['jenis_kelamin']?.toString(),
+      role: json['role']?.toString(),
     );
   }
 }

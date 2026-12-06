@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/medicine.dart';
+import '../models/medicine_category.dart';
 import '../services/api_service.dart';
 import '../services/cart_service.dart';
 import '../utils/currency_formatter.dart';
@@ -18,6 +19,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   List<Medicine> medicines = [];
+  List<MedicineCategory> categories = [];
   bool isLoading = true;
   int unreadNotifCount = 0;
 
@@ -64,19 +66,24 @@ class _HomeScreenState extends State<HomeScreen> {
     _fetchData();
   }
 
-  Future<void> _fetchData() async {
+  Future<void> _fetchData({bool reloadCategories = true}) async {
     setState(() => isLoading = true);
     final unreadCount = await ApiService.getUnreadNotificationCount();
     final profileData = await ApiService.getProfile();
+    final categoryData = (reloadCategories || categories.isEmpty)
+        ? await ApiService.getCategories()
+        : categories;
     final data = await ApiService.getMedicines(
       search: currentSearch,
       kategoriId: currentKategoriId,
     );
 
+    if (!mounted) return;
     setState(() {
       if (profileData != null) {
         namaUser = profileData.username;
       }
+      categories = categoryData;
       medicines = data;
       unreadNotifCount = unreadCount;
       isLoading = false;
@@ -177,7 +184,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   itemCount: medicines.length > 3 ? 3 : medicines.length,
                   itemBuilder: (context, index) {
                     final obat = medicines[index]; // Sementara ambil dari medicines
-                    final imageUrl = "${ApiService.storageUrl}/${obat.foto}";
+                    final imageUrl = obat.fotoUrl;
                     return GestureDetector(
                       onTap: () => Navigator.push(
                         context,
@@ -199,12 +206,18 @@ class _HomeScreenState extends State<HomeScreen> {
                             Expanded(
                               child: ClipRRect(
                                 borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-                                child: Image.network(
-                                  imageUrl,
-                                  width: double.infinity,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => const Icon(Icons.medication, color: Colors.grey),
-                                ),
+                                child: imageUrl != null
+                                    ? Image.network(
+                                        imageUrl,
+                                        width: double.infinity,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) => const Center(
+                                          child: Icon(Icons.medication, color: Colors.grey),
+                                        ),
+                                      )
+                                    : const Center(
+                                        child: Icon(Icons.medication, color: Colors.grey),
+                                      ),
                               ),
                             ),
                             Padding(
@@ -245,14 +258,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   scrollDirection: Axis.horizontal,
                   children: [
                     _buildCategoryChip("Semua", null, colorScheme, isDark),
-                    _buildCategoryChip("Obat Bebas", 1, colorScheme, isDark),
-                    _buildCategoryChip("Obat Keras", 2, colorScheme, isDark),
-                    _buildCategoryChip("Vitamin", 3, colorScheme, isDark),
-                    _buildCategoryChip(
-                      "Alat Kesehatan",
-                      4,
-                      colorScheme,
-                      isDark,
+                    ...categories.map(
+                      (kategori) => _buildCategoryChip(
+                        kategori.nama,
+                        kategori.id,
+                        colorScheme,
+                        isDark,
+                      ),
                     ),
                   ],
                 ),
@@ -280,8 +292,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       itemBuilder: (context, index) {
                         final obat = medicines[index];
-                        final imageUrl =
-                            "${ApiService.storageUrl}/${obat.foto}";
+                        final imageUrl = obat.fotoUrl;
 
                         return GestureDetector(
                           onTap: () => Navigator.push(
@@ -305,18 +316,28 @@ class _HomeScreenState extends State<HomeScreen> {
                                     borderRadius: const BorderRadius.vertical(
                                       top: Radius.circular(12),
                                     ),
-                                    child: Image.network(
-                                      imageUrl,
-                                      width: double.infinity,
-                                      fit: BoxFit.cover,
-                                      errorBuilder:
-                                          (context, error, stackTrace) =>
-                                              const Icon(
-                                        Icons.medication,
-                                        size: 50,
-                                        color: Colors.grey,
-                                      ),
-                                    ),
+                                    child: imageUrl != null
+                                        ? Image.network(
+                                            imageUrl,
+                                            width: double.infinity,
+                                            fit: BoxFit.cover,
+                                            errorBuilder:
+                                                (context, error, stackTrace) =>
+                                                    const Center(
+                                              child: Icon(
+                                                Icons.medication,
+                                                size: 50,
+                                                color: Colors.grey,
+                                              ),
+                                            ),
+                                          )
+                                        : const Center(
+                                            child: Icon(
+                                              Icons.medication,
+                                              size: 50,
+                                              color: Colors.grey,
+                                            ),
+                                          ),
                                   ),
                                 ),
                                 Padding(
@@ -455,7 +476,7 @@ class _HomeScreenState extends State<HomeScreen> {
         onSelected: (bool value) {
           setState(() {
             currentKategoriId = kategoriId;
-            _fetchData();
+            _fetchData(reloadCategories: false);
           });
         },
         selectedColor: colorScheme.primary,

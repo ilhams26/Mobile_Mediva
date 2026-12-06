@@ -58,11 +58,11 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    String phone = _phoneController.text.trim();
+    String loginId = _phoneController.text.trim();
     String password = _passwordController.text.trim();
 
-    if (phone.isEmpty || phone.length < 10) {
-      return _showError("Nomor HP tidak valid.");
+    if (loginId.isEmpty) {
+      return _showError("Username atau Nomor HP tidak boleh kosong.");
     }
 
     if (password.isEmpty) {
@@ -75,7 +75,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      LoginResult result = await ApiService.loginPembeli(phone, password);
+      LoginResult result = await ApiService.loginPembeli(loginId, password);
 
       if (result.success && result.token != null) {
         _showSuccess("Login Berhasil!");
@@ -232,12 +232,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
                 TextField(
                   controller: _phoneController,
-                  keyboardType: TextInputType.phone,
+                  keyboardType: TextInputType.text,
                   enabled: _cooldownSeconds == 0 && !_isLoading,
                   decoration: InputDecoration(
-                    labelText: 'Nomor HP',
+                    labelText: 'Nomor HP atau Username',
                     prefixIcon: Icon(
-                      Icons.phone_android,
+                      Icons.person_outline,
                       color: colorScheme.primary,
                     ),
                   ),
