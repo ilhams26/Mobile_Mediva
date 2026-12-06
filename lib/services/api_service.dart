@@ -11,6 +11,7 @@ import '../models/notification_item.dart';
 import '../models/order.dart';
 import '../models/resep_item.dart';
 import '../models/user_profile.dart';
+import 'ai_chat_service.dart';
 import 'http_client.dart';
 
 class ApiService {
@@ -411,6 +412,7 @@ class ApiService {
       debugPrint('Error Logout: $e');
     } finally {
       await HttpClient.clearToken();
+      AiChatService.instance.clearSession();
     }
   }
 

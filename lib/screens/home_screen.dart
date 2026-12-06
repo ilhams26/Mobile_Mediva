@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../config/api_config.dart';
 import '../models/medicine.dart';
 import '../models/medicine_category.dart';
+import '../services/ai_chat_service.dart';
 import '../services/api_service.dart';
 import '../services/cart_service.dart';
 import '../utils/currency_formatter.dart';
@@ -29,78 +32,17 @@ class _HomeScreenState extends State<HomeScreen> {
   int? currentKategoriId;
   String namaUser = "Pengguna";
 
-  // Persistent Chat State
-  final List<Map<String, String>> _chatHistory = [
-    {
-      'sender': 'ai',
-      'message':
-          'Halo! Saya Mediva AI 🤖. Ada keluhan penyakit atau ingin mencari obat apa hari ini?',
-    }
-  ];
+  final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
 
   void _showChatSheet() {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
+      isDismissible: true,
+      enableDrag: true,
       backgroundColor: Colors.transparent,
-      builder: (context) {
-        return AiChatBottomSheet(
-          chatHistory: _chatHistory,
-          onSendMessage: (text) async {
-            final priorMessages = _chatHistory.length > 1
-                ? _chatHistory.sublist(1)
-                : <Map<String, String>>[];
-            final recentMessages = priorMessages.length > 20
-                ? priorMessages.sublist(priorMessages.length - 20)
-                : priorMessages;
-            final historyPayload = recentMessages
-                .map(
-                  (m) => {
-                    'role': m['sender'] == 'user' ? 'user' : 'assistant',
-                    'content': m['message'] ?? '',
-                  },
-                )
-                .where((m) => m['content']!.trim().isNotEmpty)
-                .toList();
-
-            if (mounted) {
-              setState(() {
-                _chatHistory.add({'sender': 'user', 'message': text});
-              });
-            }
-
-            final result = await ApiService.sendAiChat(
-              message: text,
-              history: historyPayload,
-            );
-
-            if (result.success && result.data != null) {
-              final reply = result.data!['reply']?.toString().trim() ?? '';
-              final disclaimer =
-                  result.data!['disclaimer']?.toString().trim() ?? '';
-              final fullMessage = (disclaimer.isNotEmpty &&
-                      reply.isNotEmpty &&
-                      !reply.contains(disclaimer))
-                  ? '$reply\n\nCatatan: $disclaimer'
-                  : reply;
-
-              if (mounted) {
-                setState(() {
-                  _chatHistory.add({
-                    'sender': 'ai',
-                    'message': fullMessage.isNotEmpty
-                        ? fullMessage
-                        : 'Maaf, saya belum dapat memberikan jawaban saat ini.',
-                  });
-                });
-              }
-              return null;
-            }
-
-            return result.message;
-          },
-        );
-      },
+      builder: (_) => const AiChatBottomSheet(),
     );
   }
 
@@ -108,6 +50,37 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _fetchData();
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    setState(() {
+      currentSearch = value;
+    });
+    _searchDebounce = Timer(const Duration(milliseconds: 500), () {
+      _fetchCatalogOnly();
+    });
+  }
+
+  Future<void> _fetchCatalogOnly() async {
+    if (!mounted) return;
+    setState(() => isLoading = true);
+    final data = await ApiService.getMedicines(
+      search: currentSearch,
+      kategoriId: currentKategoriId,
+    );
+    if (!mounted) return;
+    setState(() {
+      medicines = data;
+      isLoading = false;
+    });
   }
 
   Future<void> _fetchData({bool reloadCategories = true}) async {
@@ -209,13 +182,31 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 20),
               TextField(
-                onChanged: (value) {
+                controller: _searchController,
+                onChanged: _onSearchChanged,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (value) {
+                  _searchDebounce?.cancel();
                   currentSearch = value;
-                  _fetchData();
+                  _fetchCatalogOnly();
                 },
                 decoration: InputDecoration(
-                  hintText: 'Cari obat...',
+                  hintText: 'Cari obat atau keluhan (cth: demam, maag)...',
                   prefixIcon: Icon(Icons.search, color: colorScheme.primary),
+                  suffixIcon: (currentSearch != null &&
+                          currentSearch!.trim().isNotEmpty)
+                      ? IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () {
+                            _searchDebounce?.cancel();
+                            _searchController.clear();
+                            setState(() {
+                              currentSearch = null;
+                            });
+                            _fetchCatalogOnly();
+                          },
+                        )
+                      : null,
                 ),
               ),
               const SizedBox(height: 25),
@@ -530,13 +521,45 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showChatSheet,
-        backgroundColor: colorScheme.primary,
-        child: const Text(
-          "🤖",
-          style: TextStyle(fontSize: 24),
-        ),
+      floatingActionButton: ListenableBuilder(
+        listenable: AiChatService.instance,
+        builder: (context, _) {
+          final chatService = AiChatService.instance;
+          return FloatingActionButton(
+            onPressed: _showChatSheet,
+            backgroundColor: colorScheme.primary,
+            child: Stack(
+              alignment: Alignment.center,
+              clipBehavior: Clip.none,
+              children: [
+                const Text("🤖", style: TextStyle(fontSize: 24)),
+                if (chatService.isSending)
+                  const SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: Colors.white,
+                    ),
+                  ),
+                if (chatService.hasUnreadReply && !chatService.isSending)
+                  Positioned(
+                    right: -6,
+                    top: -6,
+                    child: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: Colors.greenAccent.shade400,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
