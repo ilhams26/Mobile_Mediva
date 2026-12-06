@@ -8,6 +8,8 @@ import '../models/login_result.dart';
 import '../models/medicine.dart';
 import '../models/medicine_category.dart';
 import '../models/notification_item.dart';
+import '../models/order.dart';
+import '../models/resep_item.dart';
 import '../models/user_profile.dart';
 import 'http_client.dart';
 
@@ -560,15 +562,28 @@ class ApiService {
     }
   }
 
-  /// Ambil semua notifikasi user.
+  // ── Notification ──────────────────────────────────────────────────────
+
+  /// Ambil semua notifikasi user (`GET /api/notifications`).
   static Future<List<NotificationItem>> getNotifications() async {
     try {
       final response = await HttpClient.get('/notifications');
 
       if (response.statusCode == 200) {
-        final List<dynamic> rawList =
-            json.decode(response.body)['data'] ?? [];
-        return rawList.map((e) => NotificationItem.fromJson(e)).toList();
+        final body = _decodeMap(response.body);
+        final dynamic dataNode = body['data'];
+        final List<dynamic> rawList;
+        if (dataNode is Map<String, dynamic>) {
+          rawList = (dataNode['data'] as List<dynamic>?) ?? [];
+        } else if (dataNode is List<dynamic>) {
+          rawList = dataNode;
+        } else {
+          rawList = [];
+        }
+        return rawList
+            .whereType<Map<String, dynamic>>()
+            .map(NotificationItem.fromJson)
+            .toList();
       }
       return [];
     } catch (e) {
@@ -577,13 +592,18 @@ class ApiService {
     }
   }
 
-  /// Ambil jumlah notifikasi belum dibaca.
+  /// Ambil jumlah notifikasi belum dibaca (`GET /api/notifications/unread-count`).
   static Future<int> getUnreadNotificationCount() async {
     try {
       final response = await HttpClient.get('/notifications/unread-count');
 
       if (response.statusCode == 200) {
-        return json.decode(response.body)['unread_count'] ?? 0;
+        final body = _decodeMap(response.body);
+        final dynamic dataNode = body['data'];
+        final dynamic count = dataNode is Map<String, dynamic>
+            ? dataNode['unread_count']
+            : body['unread_count'];
+        return int.tryParse(count?.toString() ?? '0') ?? 0;
       }
       return 0;
     } catch (e) {
@@ -592,10 +612,10 @@ class ApiService {
     }
   }
 
-  /// Tandai notifikasi sebagai sudah dibaca.
+  /// Tandai notifikasi sebagai sudah dibaca (`PATCH /api/notifications/{id}/read`).
   static Future<bool> markNotificationAsRead(String id) async {
     try {
-      final response = await HttpClient.patch('/notifications/$id');
+      final response = await HttpClient.patch('/notifications/$id/read');
       return response.statusCode == 200;
     } catch (e) {
       debugPrint('Error Mark as Read: $e');
@@ -603,13 +623,31 @@ class ApiService {
     }
   }
 
-  /// Ambil semua pesanan user yang sedang login.
-  static Future<List<dynamic>> getOrders() async {
+  // ── Order & 2-Stage Checkout ──────────────────────────────────────────
+
+  /// Ambil semua pesanan pembeli yang sedang login (`GET /api/orders`).
+  static Future<List<Order>> getOrders() async {
     try {
-      final response = await HttpClient.get('/orders');
+      final response = await HttpClient.get(
+        '/orders',
+        queryParams: {'per_page': '50'},
+      );
 
       if (response.statusCode == 200) {
-        return json.decode(response.body)['data'] ?? [];
+        final body = _decodeMap(response.body);
+        final dynamic dataNode = body['data'];
+        final List<dynamic> rawList;
+        if (dataNode is List<dynamic>) {
+          rawList = dataNode;
+        } else if (dataNode is Map<String, dynamic>) {
+          rawList = (dataNode['data'] as List<dynamic>?) ?? [];
+        } else {
+          rawList = [];
+        }
+        return rawList
+            .whereType<Map<String, dynamic>>()
+            .map(Order.fromJson)
+            .toList();
       }
       return [];
     } catch (e) {
@@ -618,44 +656,286 @@ class ApiService {
     }
   }
 
-  /// Proses checkout ke Midtrans dan kembalikan snap token + order code.
-  static Future<Map<String, dynamic>?> checkoutMidtrans(
-    List<Map<String, dynamic>> items,
-  ) async {
+  /// Tahap 1 Checkout: Buat order mobile (`POST /api/orders`).
+  static Future<ApiResult> createOrder({
+    required List<Map<String, dynamic>> items,
+    required String metodePembayaran,
+    int? resepId,
+  }) async {
     try {
       final response = await HttpClient.postJson(
-        '/midtrans/checkout',
-        body: {'items': items},
+        '/orders',
+        body: {
+          'items': items,
+          'metode_pembayaran': metodePembayaran,
+          'order_source': 'mobile',
+          if (resepId != null) 'resep_id': resepId,
+        },
       );
 
-      if (response.statusCode == 200) {
-        return json.decode(response.body);
+      final body = _decodeMap(response.body);
+      final payload = body['data'] is Map<String, dynamic>
+          ? body['data'] as Map<String, dynamic>
+          : null;
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return ApiResult(
+          success: true,
+          message: body['message']?.toString() ?? 'Order berhasil dibuat.',
+          data: payload,
+          statusCode: response.statusCode,
+        );
       }
-      return null;
+
+      return ApiResult(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Gagal membuat pesanan. Periksa kembali item atau resep Anda.',
+        ),
+        data: payload,
+        statusCode: response.statusCode,
+      );
     } catch (e) {
-      debugPrint('Error Checkout: $e');
-      return null;
+      debugPrint('Error Create Order: $e');
+      return const ApiResult(
+        success: false,
+        message: 'Gagal terhubung ke server.',
+        statusCode: 500,
+      );
+    }
+  }
+
+  /// Tahap 2 Checkout (Midtrans): Inisiasi Snap Token (`POST /api/orders/{id}/pay`).
+  static Future<ApiResult> payOrderMidtrans(int orderId) async {
+    try {
+      final response = await HttpClient.post('/orders/$orderId/pay');
+      final body = _decodeMap(response.body);
+      final payload = body['data'] is Map<String, dynamic>
+          ? body['data'] as Map<String, dynamic>
+          : null;
+
+      if (response.statusCode == 200) {
+        return ApiResult(
+          success: true,
+          message: body['message']?.toString() ??
+              'Token pembayaran Midtrans berhasil dibuat.',
+          data: payload,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResult(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Gagal membuat token pembayaran Midtrans.',
+        ),
+        data: payload,
+        statusCode: response.statusCode,
+      );
+    } catch (e) {
+      debugPrint('Error Pay Order Midtrans: $e');
+      return const ApiResult(
+        success: false,
+        message: 'Gagal terhubung ke server.',
+        statusCode: 500,
+      );
+    }
+  }
+
+  /// Batalkan Mobile Order yang masih berstatus `diproses` (`POST /api/orders/{id}/cancel`).
+  static Future<ApiResult> cancelOrder(int orderId) async {
+    try {
+      final response = await HttpClient.post('/orders/$orderId/cancel');
+      final body = _decodeMap(response.body);
+      final payload = body['data'] is Map<String, dynamic>
+          ? body['data'] as Map<String, dynamic>
+          : null;
+
+      if (response.statusCode == 200) {
+        return ApiResult(
+          success: true,
+          message: body['message']?.toString() ?? 'Order berhasil dibatalkan.',
+          data: payload,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResult(
+        success: false,
+        message: _extractErrorMessage(body, 'Order tidak dapat dibatalkan.'),
+        statusCode: response.statusCode,
+      );
+    } catch (e) {
+      debugPrint('Error Cancel Order: $e');
+      return const ApiResult(
+        success: false,
+        message: 'Gagal terhubung ke server.',
+        statusCode: 500,
+      );
     }
   }
 
   // ── Prescription ──────────────────────────────────────────────────────
 
-  /// Upload foto resep dokter untuk obat keras.
-  static Future<bool> uploadPrescription(
-    String filePath,
-    String obatId,
-  ) async {
+  /// Upload foto resep dokter (`POST /api/resep`, field multipart `foto_resep`).
+  /// Mengembalikan `ApiResult` dengan `data['id']` (`resep_id`) jika berhasil.
+  static Future<ApiResult> uploadPrescription({
+    required String filePath,
+    int? orderId,
+  }) async {
     try {
       final response = await HttpClient.uploadFile(
-        '/prescriptions/upload',
-        fileField: 'image',
+        '/resep',
+        fileField: 'foto_resep',
         filePath: filePath,
-        fields: {'obat_id': obatId},
+        fields: orderId != null ? {'order_id': orderId.toString()} : null,
       );
-      return response.statusCode == 200 || response.statusCode == 201;
+
+      final body = _decodeMap(response.body);
+      final payload = body['data'] is Map<String, dynamic>
+          ? body['data'] as Map<String, dynamic>
+          : body;
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        return ApiResult(
+          success: true,
+          message: body['message']?.toString() ??
+              'Resep berhasil dikirim dan menunggu validasi staf.',
+          data: payload,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResult(
+        success: false,
+        message: _extractErrorMessage(body, 'Gagal mengunggah foto resep.'),
+        statusCode: response.statusCode,
+      );
     } catch (e) {
-      debugPrint('Error Upload: $e');
-      return false;
+      debugPrint('Error Upload Prescription: $e');
+      return const ApiResult(
+        success: false,
+        message: 'Gagal terhubung ke server.',
+        statusCode: 500,
+      );
+    }
+  }
+
+  /// Ambil daftar resep milik pembeli (`GET /api/resep`).
+  static Future<List<ResepItem>> getReseps() async {
+    try {
+      final response = await HttpClient.get('/resep');
+
+      if (response.statusCode == 200) {
+        final body = _decodeMap(response.body);
+        final dynamic dataNode = body['data'];
+        final List<dynamic> rawList;
+        if (dataNode is List<dynamic>) {
+          rawList = dataNode;
+        } else if (dataNode is Map<String, dynamic>) {
+          rawList = (dataNode['data'] as List<dynamic>?) ?? [];
+        } else {
+          rawList = [];
+        }
+        return rawList
+            .whereType<Map<String, dynamic>>()
+            .map(ResepItem.fromJson)
+            .toList();
+      }
+      return [];
+    } catch (e) {
+      debugPrint('Error Fetch Reseps: $e');
+      return [];
+    }
+  }
+
+  // ── AI Assistant & Recommendations (Fase 7) ───────────────────────────
+
+  /// Kirim pesan ke Mediva AI Assistant (`POST /api/ai/chat`).
+  static Future<ApiResult> sendAiChat({
+    required String message,
+    List<Map<String, String>> history = const [],
+  }) async {
+    try {
+      final response = await HttpClient.postJson(
+        '/ai/chat',
+        body: {
+          'message': message,
+          if (history.isNotEmpty) 'history': history,
+        },
+      );
+
+      final body = _decodeMap(response.body);
+      final payload = body['data'] is Map<String, dynamic>
+          ? body['data'] as Map<String, dynamic>
+          : null;
+
+      if (response.statusCode == 200 && payload != null) {
+        return ApiResult(
+          success: true,
+          message: body['message']?.toString() ?? 'Berhasil',
+          data: payload,
+          statusCode: response.statusCode,
+        );
+      }
+
+      return ApiResult(
+        success: false,
+        message: _extractErrorMessage(
+          body,
+          'Layanan Mediva AI Assistant sedang tidak tersedia.',
+        ),
+        statusCode: response.statusCode,
+      );
+    } catch (e) {
+      debugPrint('Error AI Chat: $e');
+      return const ApiResult(
+        success: false,
+        message: 'Gagal terhubung ke layanan Mediva AI.',
+        statusCode: 500,
+      );
+    }
+  }
+
+  /// Ambil rekomendasi obat cerdas (`GET /api/katalog/rekomendasi`).
+  static Future<List<Medicine>> getRecommendations({
+    int limit = 10,
+    int? obatId,
+  }) async {
+    try {
+      final queryParams = <String, String>{'limit': limit.toString()};
+      if (obatId != null) {
+        queryParams['obat_id'] = obatId.toString();
+      }
+
+      final response = await HttpClient.get(
+        '/katalog/rekomendasi',
+        authenticated: true,
+        queryParams: queryParams,
+      );
+
+      if (response.statusCode == 200) {
+        final body = _decodeMap(response.body);
+        final dynamic dataNode = body['data'];
+        final List<dynamic> rawList;
+        if (dataNode is Map<String, dynamic>) {
+          rawList = (dataNode['data'] as List<dynamic>?) ?? [];
+        } else if (dataNode is List<dynamic>) {
+          rawList = dataNode;
+        } else {
+          rawList = [];
+        }
+        return rawList
+            .whereType<Map<String, dynamic>>()
+            .map(Medicine.fromJson)
+            .toList();
+      }
+      return [];
+    } catch (e) {
+      debugPrint('Error Fetch Recommendations: $e');
+      return [];
     }
   }
 }

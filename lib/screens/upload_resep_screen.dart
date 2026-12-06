@@ -4,13 +4,17 @@ import 'package:image_picker/image_picker.dart';
 import '../services/api_service.dart';
 
 class UploadResepScreen extends StatefulWidget {
-  final String obatId;
-  final String namaObat;
+  final String? obatId;
+  final String? namaObat;
+  final int? orderId;
+  final bool returnResepId;
 
   const UploadResepScreen({
     super.key,
-    required this.obatId,
-    required this.namaObat,
+    this.obatId,
+    this.namaObat,
+    this.orderId,
+    this.returnResepId = false,
   });
 
   @override
@@ -18,23 +22,49 @@ class UploadResepScreen extends StatefulWidget {
 }
 
 class _UploadResepScreenState extends State<UploadResepScreen> {
+  static const int _maxFileBytes = 2 * 1024 * 1024;
+  static const List<String> _allowedExtensions = ['.jpg', '.jpeg', '.png'];
+
   File? _image;
   final _picker = ImagePicker();
   bool _isUploading = false;
+
+  void _showSnack(String message, Color color) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: color),
+    );
+  }
 
   Future<void> _pickImage(ImageSource source) async {
     try {
       final pickedFile = await _picker.pickImage(
         source: source,
-        imageQuality: 60,
+        imageQuality: 75,
         maxWidth: 1200,
         maxHeight: 1200,
       );
-      if (pickedFile != null) {
-        setState(() => _image = File(pickedFile.path));
+      if (pickedFile == null) return;
+
+      final lowerPath = pickedFile.path.toLowerCase();
+      final hasValidExt = _allowedExtensions.any(lowerPath.endsWith);
+      if (!hasValidExt) {
+        _showSnack('Format foto resep hanya boleh JPG, JPEG, atau PNG.', Colors.red);
+        return;
       }
+
+      final file = File(pickedFile.path);
+      final fileSize = await file.length();
+      if (fileSize > _maxFileBytes) {
+        _showSnack('Ukuran foto resep maksimal 2 MB.', Colors.red);
+        return;
+      }
+
+      if (!mounted) return;
+      setState(() => _image = file);
     } catch (e) {
       debugPrint("Error ambil gambar: $e");
+      _showSnack('Gagal memilih gambar resep.', Colors.red);
     }
   }
 
@@ -42,41 +72,34 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
     if (_image == null) return;
     setState(() => _isUploading = true);
 
-    bool sukses = await ApiService.uploadPrescription(
-      _image!.path,
-      widget.obatId,
+    final result = await ApiService.uploadPrescription(
+      filePath: _image!.path,
+      orderId: widget.orderId,
     );
 
     if (!mounted) return;
 
     setState(() => _isUploading = false);
 
-    if (sukses) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Resep berhasil dikirim! Menunggu validasi."),
-          backgroundColor: Colors.green,
-        ),
+    if (result.success) {
+      final int? resepId = result.data?['id'] != null
+          ? int.tryParse(result.data!['id'].toString())
+          : null;
+      _showSnack(
+        resepId != null
+            ? "Resep #$resepId berhasil dikirim! Menunggu validasi staf."
+            : result.message,
+        Colors.green,
       );
-
-      int count = 0;
-      Navigator.popUntil(context, (route) {
-        return count++ == 2;
-      });
+      Navigator.pop(context, resepId);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Gagal mengirim resep."),
-          backgroundColor: Colors.red,
-        ),
-      );
+      _showSnack(result.message, Colors.red);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
       appBar: AppBar(
@@ -91,7 +114,9 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              "Resep untuk: ${widget.namaObat}",
+              widget.namaObat != null && widget.namaObat!.isNotEmpty
+                  ? "Resep untuk: ${widget.namaObat}"
+                  : "Upload Foto Resep Dokter",
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -100,7 +125,7 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              "Foto resep asli Anda agar apoteker kami dapat memproses obat ini.",
+              "Foto resep asli Anda (JPG/JPEG/PNG, maks. 2 MB) agar apoteker kami dapat memvalidasi obat keras.",
               style: TextStyle(color: Colors.grey),
             ),
             const SizedBox(height: 25),

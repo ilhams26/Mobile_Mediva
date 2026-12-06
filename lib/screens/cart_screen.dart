@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../models/cart_item.dart';
+import '../models/resep_item.dart';
+import '../services/api_service.dart';
 import '../services/cart_service.dart';
 import '../services/order_service.dart';
 import '../utils/currency_formatter.dart';
+import 'upload_resep_screen.dart';
 
 class CartScreen extends StatefulWidget {
   const CartScreen({super.key});
@@ -45,10 +48,247 @@ class _CartScreenState extends State<CartScreen> {
     return total;
   }
 
+  Future<void> _openCheckoutSheet(List<CartItem> selectedItems) async {
+    final needsPrescription = selectedItems.any((item) => item.isObatKeras);
+    String selectedMethod = 'midtrans';
+    int? selectedResepId;
+    List<ResepItem> reseps = [];
+    bool loadingReseps = needsPrescription;
+    bool isSubmitting = false;
+
+    if (!mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        bool initialized = false;
+
+        return StatefulBuilder(
+          builder: (modalContext, setModalState) {
+            Future<void> loadReseps({int? preferId}) async {
+              setModalState(() => loadingReseps = true);
+              final list = await ApiService.getReseps();
+              if (!modalContext.mounted) return;
+
+              int? nextSelected = preferId ?? selectedResepId;
+              if (nextSelected == null) {
+                final approved = list.where((r) => r.isApproved).toList();
+                if (approved.isNotEmpty) {
+                  nextSelected = approved.first.id;
+                } else if (list.isNotEmpty) {
+                  nextSelected = list.first.id;
+                }
+              }
+
+              setModalState(() {
+                reseps = list;
+                selectedResepId = nextSelected;
+                loadingReseps = false;
+              });
+            }
+
+            if (needsPrescription && !initialized) {
+              initialized = true;
+              Future.microtask(loadReseps);
+            }
+
+            final selectedResepList =
+                reseps.where((r) => r.id == selectedResepId).toList();
+            final ResepItem? selectedResep =
+                selectedResepList.isNotEmpty ? selectedResepList.first : null;
+
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: 20,
+                  right: 20,
+                  top: 20,
+                  bottom: MediaQuery.of(modalContext).viewInsets.bottom + 20,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      "Konfirmasi Pembayaran",
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      "Pengambilan langsung di Apotek Mediva (tanpa pengiriman)",
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                    ),
+                    const SizedBox(height: 14),
+                    RadioListTile<String>(
+                      value: 'midtrans',
+                      groupValue: selectedMethod,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text("Pembayaran Online (Midtrans)"),
+                      subtitle: const Text("Reservasi stok 15 menit"),
+                      onChanged: isSubmitting
+                          ? null
+                          : (val) => setModalState(() => selectedMethod = val!),
+                    ),
+                    RadioListTile<String>(
+                      value: 'cash',
+                      groupValue: selectedMethod,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text("Tunai di Apotek (Cash)"),
+                      subtitle: const Text("Reservasi stok 48 jam saat pengambilan"),
+                      onChanged: isSubmitting
+                          ? null
+                          : (val) => setModalState(() => selectedMethod = val!),
+                    ),
+                    if (needsPrescription) ...[
+                      const Divider(height: 20),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            "Resep Dokter (Wajib Obat Keras)",
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          TextButton.icon(
+                            onPressed: isSubmitting
+                                ? null
+                                : () async {
+                                    final newResepId =
+                                        await Navigator.push<int?>(
+                                      modalContext,
+                                      MaterialPageRoute(
+                                        builder: (_) => const UploadResepScreen(
+                                          returnResepId: true,
+                                        ),
+                                      ),
+                                    );
+                                    if (modalContext.mounted) {
+                                      await loadReseps(preferId: newResepId);
+                                    }
+                                  },
+                            icon: const Icon(Icons.upload_file, size: 18),
+                            label: const Text("Upload Resep"),
+                          ),
+                        ],
+                      ),
+                      if (loadingReseps)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (reseps.isEmpty)
+                        const Text(
+                          "Belum ada resep terunggah. Silakan upload resep terlebih dahulu.",
+                          style: TextStyle(color: Colors.red, fontSize: 12),
+                        )
+                      else ...[
+                        DropdownButtonFormField<int>(
+                          initialValue: selectedResepId,
+                          decoration: const InputDecoration(
+                            labelText: 'Pilih Resep',
+                          ),
+                          items: reseps
+                              .map(
+                                (r) => DropdownMenuItem<int>(
+                                  value: r.id,
+                                  child: Text("Resep #${r.id} (${r.statusLabel})"),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: isSubmitting
+                              ? null
+                              : (val) =>
+                                  setModalState(() => selectedResepId = val),
+                        ),
+                        if (selectedResep != null && !selectedResep.isApproved)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              "Catatan: Resep berstatus '${selectedResep.statusLabel}'. Backend mewajibkan status 'Disetujui' oleh staf sebelum order obat keras diproses.",
+                              style: const TextStyle(
+                                color: Colors.orange,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ],
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: ElevatedButton(
+                        onPressed: isSubmitting ||
+                                (needsPrescription && selectedResepId == null)
+                            ? null
+                            : () async {
+                                setModalState(() => isSubmitting = true);
+                                final result = await OrderService.checkout(
+                                  context,
+                                  selectedItems,
+                                  metodePembayaran: selectedMethod,
+                                  resepId:
+                                      needsPrescription ? selectedResepId : null,
+                                );
+
+                                if (!modalContext.mounted) return;
+                                Navigator.pop(modalContext);
+
+                                if (!mounted) return;
+                                if (result.success) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        result.message ??
+                                            "Pesanan berhasil dibuat!",
+                                      ),
+                                      backgroundColor: Colors.green,
+                                    ),
+                                  );
+                                  await _loadCart();
+                                } else {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        result.errorMessage ??
+                                            "Checkout gagal.",
+                                      ),
+                                      backgroundColor: Colors.red,
+                                    ),
+                                  );
+                                }
+                              },
+                        child: isSubmitting
+                            ? const SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                "Buat Pesanan",
+                                style: TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     bool hasSelectedItems = cartItems.any((item) => item.selected);
 
@@ -243,38 +483,7 @@ class _CartScreenState extends State<CartScreen> {
                     : () async {
                         final selectedItems =
                             cartItems.where((i) => i.selected).toList();
-
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text("Menyiapkan checkout..."),
-                          ),
-                        );
-
-                        final result = await OrderService.checkoutMidtrans(
-                          context,
-                          selectedItems,
-                        );
-
-                        if (result.success) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text("Pembayaran sukses/pending!"),
-                                backgroundColor: Colors.green,
-                              ),
-                            );
-                          }
-                          await _loadCart();
-                        } else if (result.errorMessage != null) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(result.errorMessage!),
-                                backgroundColor: Colors.red,
-                              ),
-                            );
-                          }
-                        }
+                        await _openCheckoutSheet(selectedItems);
                       },
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(

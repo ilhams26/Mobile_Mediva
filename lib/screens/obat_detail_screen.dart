@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config/api_config.dart';
 import '../models/medicine.dart';
 import '../services/cart_service.dart';
 import '../utils/currency_formatter.dart';
@@ -35,6 +36,7 @@ class ObatDetailScreen extends StatelessWidget {
               child: imageUrl != null
                   ? Image.network(
                       imageUrl,
+                      headers: ApiConfig.imageHeaders,
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stackTrace) => const Icon(
                         Icons.medication_liquid,

@@ -25,6 +25,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
   Future<void> _fetchNotifications() async {
     setState(() => isLoading = true);
     final data = await ApiService.getNotifications();
+    if (!mounted) return;
     setState(() {
       notifications = data;
       isLoading = false;
@@ -138,6 +139,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                             if (notif.isPrescriptionApproved) {
                               SharedPreferences prefs =
                                   await SharedPreferences.getInstance();
+                              if (!context.mounted) return;
                               bool isUsed = prefs.getBool(
                                       'resep_used_${notif.id}') ??
                                   false;

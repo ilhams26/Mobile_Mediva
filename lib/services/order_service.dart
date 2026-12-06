@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/cart_item.dart';
+import '../models/order.dart';
 import '../screens/midtrans_screen.dart';
 import 'api_service.dart';
 import 'cart_service.dart';
@@ -8,71 +9,164 @@ import 'cart_service.dart';
 /// Hasil checkout yang dikembalikan ke caller.
 class CheckoutResult {
   final bool success;
+  final String? message;
   final String? errorMessage;
+  final Order? order;
 
-  const CheckoutResult({required this.success, this.errorMessage});
+  const CheckoutResult({
+    required this.success,
+    this.message,
+    this.errorMessage,
+    this.order,
+  });
 }
 
-/// Service untuk memproses checkout dan pembayaran Midtrans.
-///
-/// Berbeda dengan versi sebelumnya, service ini tidak lagi menampilkan
-/// SnackBar secara langsung — caller yang bertanggung jawab atas UI feedback.
-/// Satu-satunya interaksi UI adalah navigasi ke MidtransPaymentScreen
-/// karena membutuhkan BuildContext.
+/// Service untuk memproses checkout Mobile Order 2-tahap (Cash & Midtrans).
 class OrderService {
   OrderService._();
 
-  /// Proses checkout melalui Midtrans.
-  ///
-  /// Mengirim data keranjang ke API, lalu membuka halaman pembayaran Midtrans.
-  /// Mengembalikan [CheckoutResult] yang menunjukkan sukses/gagal.
-  static Future<CheckoutResult> checkoutMidtrans(
+  /// Proses checkout Mobile Order:
+  /// - Tahap 1: Buat order (`POST /api/orders`) untuk metode `midtrans` atau `cash`.
+  /// - Tahap 2 (khusus `midtrans`): Inisiasi pembayaran (`POST /api/orders/{id}/pay`)
+  ///   lalu buka [MidtransPaymentScreen].
+  static Future<CheckoutResult> checkout(
     BuildContext context,
-    List<CartItem> selectedItems,
-  ) async {
+    List<CartItem> selectedItems, {
+    required String metodePembayaran,
+    int? resepId,
+  }) async {
     try {
-      final payload = selectedItems
-          .map((item) => item.toCheckoutPayload())
-          .toList();
+      final itemsPayload =
+          selectedItems.map((item) => item.toCheckoutPayload()).toList();
 
-      final data = await ApiService.checkoutMidtrans(payload);
+      final createRes = await ApiService.createOrder(
+        items: itemsPayload,
+        metodePembayaran: metodePembayaran,
+        resepId: resepId,
+      );
 
-      if (data == null) {
-        return const CheckoutResult(
+      if (!createRes.success || createRes.data == null) {
+        return CheckoutResult(
           success: false,
-          errorMessage: 'Checkout gagal. Silakan coba lagi.',
+          errorMessage: createRes.message,
         );
       }
 
-      final String snapToken = data['snap_token'];
-      final String orderCode = data['order_code'];
+      final order = Order.fromJson(createRes.data!);
+      final boughtIds = selectedItems.map((e) => e.id).toList();
+      await CartService.removeItems(boughtIds);
+
+      if (metodePembayaran == 'cash') {
+        return CheckoutResult(
+          success: true,
+          order: order,
+          message:
+              'Pesanan ${order.orderCode} berhasil dibuat! Silakan ambil dan bayar tunai di apotek dalam 48 jam.',
+        );
+      }
+
+      final payRes = await ApiService.payOrderMidtrans(order.id);
+      if (!payRes.success || payRes.data == null) {
+        return CheckoutResult(
+          success: true,
+          order: order,
+          message:
+              'Pesanan ${order.orderCode} dibuat, namun pembayaran Midtrans belum dapat dibuka (${payRes.message}). Anda dapat membayar ulang dari menu Pesanan.',
+        );
+      }
+
+      final snapToken = payRes.data!['snap_token']?.toString() ?? '';
+      final redirectUrl = payRes.data!['redirect_url']?.toString();
+
+      if (snapToken.isEmpty && (redirectUrl == null || redirectUrl.isEmpty)) {
+        return CheckoutResult(
+          success: true,
+          order: order,
+          message:
+              'Pesanan ${order.orderCode} berhasil dibuat. Lanjutkan pembayaran melalui menu Pesanan.',
+        );
+      }
+
+      if (!context.mounted) {
+        return CheckoutResult(success: true, order: order);
+      }
+
+      final paid = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          builder: (context) => MidtransPaymentScreen(
+            snapToken: snapToken,
+            redirectUrl: redirectUrl,
+            orderCode: order.orderCode,
+          ),
+        ),
+      );
+
+      return CheckoutResult(
+        success: true,
+        order: order,
+        message: paid == true
+            ? 'Pembayaran untuk ${order.orderCode} telah diproses.'
+            : 'Pesanan ${order.orderCode} menunggu pembayaran Midtrans (batas 15 menit).',
+      );
+    } catch (e) {
+      return const CheckoutResult(
+        success: false,
+        errorMessage: 'Terjadi kesalahan. Cek koneksi Anda.',
+      );
+    }
+  }
+
+  /// Lanjutkan pembayaran Midtrans untuk pesanan yang berstatus `isWaitingPayment`.
+  static Future<CheckoutResult> payExistingOrder(
+    BuildContext context,
+    Order order,
+  ) async {
+    try {
+      final payRes = await ApiService.payOrderMidtrans(order.id);
+      if (!payRes.success || payRes.data == null) {
+        return CheckoutResult(
+          success: false,
+          errorMessage: payRes.message,
+        );
+      }
+
+      final snapToken = payRes.data!['snap_token']?.toString() ?? '';
+      final redirectUrl = payRes.data!['redirect_url']?.toString();
+
+      if (snapToken.isEmpty && (redirectUrl == null || redirectUrl.isEmpty)) {
+        return const CheckoutResult(
+          success: false,
+          errorMessage: 'Token pembayaran Midtrans tidak tersedia.',
+        );
+      }
 
       if (!context.mounted) {
         return const CheckoutResult(success: false);
       }
 
-      final result = await Navigator.push(
+      final paid = await Navigator.push<bool>(
         context,
         MaterialPageRoute(
           builder: (context) => MidtransPaymentScreen(
             snapToken: snapToken,
-            orderCode: orderCode,
+            redirectUrl: redirectUrl,
+            orderCode: order.orderCode,
           ),
         ),
       );
 
-      if (result == true) {
-        // Bersihkan item yang sudah dibayar dari keranjang
-        final boughtIds = selectedItems.map((e) => e.id).toList();
-        await CartService.removeItems(boughtIds);
-        return const CheckoutResult(success: true);
-      }
-
-      return const CheckoutResult(success: false);
+      return CheckoutResult(
+        success: true,
+        order: order,
+        message: paid == true
+            ? 'Pembayaran untuk ${order.orderCode} telah diproses.'
+            : 'Halaman pembayaran ditutup. Status dapat dicek di menu Pesanan.',
+      );
     } catch (e) {
       return const CheckoutResult(
         success: false,
-        errorMessage: 'Terjadi kesalahan. Cek koneksi Anda.',
+        errorMessage: 'Terjadi kesalahan saat membuka pembayaran Midtrans.',
       );
     }
   }
