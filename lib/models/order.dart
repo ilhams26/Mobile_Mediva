@@ -1,20 +1,67 @@
+import '../config/api_config.dart';
+
+/// Ringkasan detail resep yang tertaut ke pesanan.
+class ResepDetail {
+  final int id;
+  final String status;
+  final String? fotoResep;
+  final String? validatedAt;
+
+  const ResepDetail({
+    required this.id,
+    required this.status,
+    this.fotoResep,
+    this.validatedAt,
+  });
+
+  String get statusLabel {
+    switch (status) {
+      case 'disetujui':
+        return 'Disetujui';
+      case 'ditolak':
+        return 'Ditolak';
+      default:
+        return 'Menunggu Validasi';
+    }
+  }
+
+  factory ResepDetail.fromJson(Map<String, dynamic> json) {
+    return ResepDetail(
+      id: json['id'] is int ? json['id'] as int : int.parse(json['id'].toString()),
+      status: json['status']?.toString() ?? 'menunggu_validasi',
+      fotoResep: ApiConfig.resolveImageUrl(json['foto_resep']?.toString()),
+      validatedAt: json['validated_at']?.toString(),
+    );
+  }
+}
+
 /// Model pesanan dari API `/orders`.
 class Order {
   final int id;
   final String orderCode;
+  final String orderSource;
   final String status;
   final String paymentStatus;
   final String metodePembayaran;
   final double totalHarga;
+  final String? snapToken;
+  final int? resepId;
+  final ResepDetail? resepDetail;
+  final String? createdAt;
   final List<OrderItem> items;
 
   const Order({
     required this.id,
     required this.orderCode,
+    this.orderSource = 'mobile',
     required this.status,
     required this.paymentStatus,
     required this.metodePembayaran,
     required this.totalHarga,
+    this.snapToken,
+    this.resepId,
+    this.resepDetail,
+    this.createdAt,
     required this.items,
   });
 
@@ -24,18 +71,73 @@ class Order {
 
   /// Apakah pesanan menunggu pembayaran Midtrans.
   bool get isWaitingPayment =>
-      paymentStatus == 'unpaid' && metodePembayaran == 'midtrans';
+      paymentStatus == 'unpaid' &&
+      metodePembayaran == 'midtrans' &&
+      status != 'dibatalkan';
+
+  /// Apakah pesanan masih bisa dibatalkan oleh pembeli.
+  bool get canBeCancelled => status == 'diproses';
+
+  String get statusLabel {
+    switch (status) {
+      case 'diproses':
+        return 'Diproses';
+      case 'siap_diambil':
+        return 'Siap Diambil';
+      case 'selesai':
+        return 'Selesai';
+      case 'dibatalkan':
+        return 'Dibatalkan';
+      default:
+        return status.toUpperCase();
+    }
+  }
+
+  String get paymentMethodLabel {
+    switch (metodePembayaran) {
+      case 'midtrans':
+        return 'Midtrans';
+      case 'cash':
+        return 'Tunai di Apotek';
+      default:
+        return metodePembayaran.toUpperCase();
+    }
+  }
 
   factory Order.fromJson(Map<String, dynamic> json) {
-    final rawItems = json['order_items'] as List<dynamic>? ?? [];
+    final rawItems = (json['items'] as List<dynamic>?) ??
+        (json['order_items'] as List<dynamic>?) ??
+        [];
+    final rawResep = json['resep'];
+    final int? parsedResepId = rawResep is int
+        ? rawResep
+        : (rawResep is Map<String, dynamic>
+            ? int.tryParse(rawResep['id']?.toString() ?? '')
+            : (rawResep != null ? int.tryParse(rawResep.toString()) : null));
+    final resepDetailMap = json['resep_detail'] is Map<String, dynamic>
+        ? json['resep_detail'] as Map<String, dynamic>
+        : null;
+
     return Order(
       id: json['id'] is int ? json['id'] : int.parse(json['id'].toString()),
-      orderCode: json['order_code'] ?? '-',
-      status: json['status'] ?? '',
-      paymentStatus: json['payment_status'] ?? '',
-      metodePembayaran: json['metode_pembayaran'] ?? '',
+      orderCode: json['order_code']?.toString() ?? '-',
+      orderSource: json['order_source']?.toString() ?? 'mobile',
+      status: json['status']?.toString() ?? '',
+      paymentStatus: json['payment_status']?.toString() ?? '',
+      metodePembayaran: json['metode_pembayaran']?.toString() ?? '',
       totalHarga: double.tryParse(json['total_harga'].toString()) ?? 0,
-      items: rawItems.map((e) => OrderItem.fromJson(e)).toList(),
+      snapToken: json['snap_token']?.toString(),
+      resepId: parsedResepId ??
+          (resepDetailMap != null
+              ? int.tryParse(resepDetailMap['id']?.toString() ?? '')
+              : null),
+      resepDetail:
+          resepDetailMap != null ? ResepDetail.fromJson(resepDetailMap) : null,
+      createdAt: json['created_at']?.toString(),
+      items: rawItems
+          .whereType<Map<String, dynamic>>()
+          .map(OrderItem.fromJson)
+          .toList(),
     );
   }
 
@@ -49,27 +151,33 @@ class Order {
 /// Model item di dalam pesanan.
 class OrderItem {
   final int id;
+  final int? obatId;
   final int qty;
   final double harga;
   final double subtotal;
   final String namaObat;
+  final String jenisObat;
 
   const OrderItem({
     required this.id,
+    this.obatId,
     required this.qty,
     required this.harga,
     required this.subtotal,
     required this.namaObat,
+    this.jenisObat = 'biasa',
   });
 
   factory OrderItem.fromJson(Map<String, dynamic> json) {
     final obat = json['obat'] as Map<String, dynamic>? ?? {};
     return OrderItem(
       id: json['id'] is int ? json['id'] : int.parse(json['id'].toString()),
+      obatId: obat['id'] != null ? int.tryParse(obat['id'].toString()) : null,
       qty: int.tryParse(json['qty'].toString()) ?? 0,
       harga: double.tryParse(json['harga'].toString()) ?? 0,
       subtotal: double.tryParse(json['subtotal'].toString()) ?? 0,
-      namaObat: obat['nama'] ?? 'Obat',
+      namaObat: obat['nama']?.toString() ?? 'Obat',
+      jenisObat: obat['jenis']?.toString() ?? 'biasa',
     );
   }
 }

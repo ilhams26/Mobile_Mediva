@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config/api_config.dart';
 import '../models/medicine.dart';
 import '../models/medicine_category.dart';
 import '../services/api_service.dart';
@@ -19,6 +20,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   List<Medicine> medicines = [];
+  List<Medicine> recommendations = [];
   List<MedicineCategory> categories = [];
   bool isLoading = true;
   int unreadNotifCount = 0;
@@ -44,16 +46,58 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context) {
         return AiChatBottomSheet(
           chatHistory: _chatHistory,
-          onSendMessage: (text) {
-            setState(() {
-              _chatHistory.add({'sender': 'user', 'message': text});
-              // Simulasi balasan (Nantinya diganti dengan API hit ke Laravel)
-              _chatHistory.add({
-                'sender': 'ai',
-                'message':
-                    'Hmm, saya sedang belajar memproses pertanyaan "$text". Silakan tunggu backend selesai dibuat ya!',
+          onSendMessage: (text) async {
+            final priorMessages = _chatHistory.length > 1
+                ? _chatHistory.sublist(1)
+                : <Map<String, String>>[];
+            final recentMessages = priorMessages.length > 20
+                ? priorMessages.sublist(priorMessages.length - 20)
+                : priorMessages;
+            final historyPayload = recentMessages
+                .map(
+                  (m) => {
+                    'role': m['sender'] == 'user' ? 'user' : 'assistant',
+                    'content': m['message'] ?? '',
+                  },
+                )
+                .where((m) => m['content']!.trim().isNotEmpty)
+                .toList();
+
+            if (mounted) {
+              setState(() {
+                _chatHistory.add({'sender': 'user', 'message': text});
               });
-            });
+            }
+
+            final result = await ApiService.sendAiChat(
+              message: text,
+              history: historyPayload,
+            );
+
+            if (result.success && result.data != null) {
+              final reply = result.data!['reply']?.toString().trim() ?? '';
+              final disclaimer =
+                  result.data!['disclaimer']?.toString().trim() ?? '';
+              final fullMessage = (disclaimer.isNotEmpty &&
+                      reply.isNotEmpty &&
+                      !reply.contains(disclaimer))
+                  ? '$reply\n\nCatatan: $disclaimer'
+                  : reply;
+
+              if (mounted) {
+                setState(() {
+                  _chatHistory.add({
+                    'sender': 'ai',
+                    'message': fullMessage.isNotEmpty
+                        ? fullMessage
+                        : 'Maaf, saya belum dapat memberikan jawaban saat ini.',
+                  });
+                });
+              }
+              return null;
+            }
+
+            return result.message;
           },
         );
       },
@@ -73,6 +117,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final categoryData = (reloadCategories || categories.isEmpty)
         ? await ApiService.getCategories()
         : categories;
+    final recommendationData = (reloadCategories || recommendations.isEmpty)
+        ? await ApiService.getRecommendations(limit: 10)
+        : recommendations;
     final data = await ApiService.getMedicines(
       search: currentSearch,
       kategoriId: currentKategoriId,
@@ -84,6 +131,7 @@ class _HomeScreenState extends State<HomeScreen> {
         namaUser = profileData.username;
       }
       categories = categoryData;
+      recommendations = recommendationData;
       medicines = data;
       unreadNotifCount = unreadCount;
       isLoading = false;
@@ -176,71 +224,107 @@ class _HomeScreenState extends State<HomeScreen> {
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 12),
-              // Dummy Horizontal List for Recommendation
+              // Smart Product Recommendations (GET /api/katalog/rekomendasi)
               SizedBox(
                 height: 180,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: medicines.length > 3 ? 3 : medicines.length,
-                  itemBuilder: (context, index) {
-                    final obat = medicines[index]; // Sementara ambil dari medicines
-                    final imageUrl = obat.fotoUrl;
-                    return GestureDetector(
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => ObatDetailScreen(obat: obat),
+                child: Builder(
+                  builder: (context) {
+                    final displayedRecommendations =
+                        recommendations.isNotEmpty
+                            ? recommendations
+                            : medicines.take(5).toList();
+                    if (displayedRecommendations.isEmpty) {
+                      return Center(
+                        child: Text(
+                          isLoading
+                              ? "Memuat rekomendasi..."
+                              : "Belum ada rekomendasi obat.",
+                          style: const TextStyle(color: Colors.grey),
                         ),
-                      ),
-                      child: Container(
-                        width: 140,
-                        margin: const EdgeInsets.only(right: 12),
-                        decoration: BoxDecoration(
-                          color: colorScheme.surface,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: colorScheme.primary.withOpacity(0.5)),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: ClipRRect(
-                                borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
-                                child: imageUrl != null
-                                    ? Image.network(
-                                        imageUrl,
-                                        width: double.infinity,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => const Center(
-                                          child: Icon(Icons.medication, color: Colors.grey),
+                      );
+                    }
+                    return ListView.builder(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: displayedRecommendations.length,
+                      itemBuilder: (context, index) {
+                        final obat = displayedRecommendations[index];
+                        final imageUrl = obat.fotoUrl;
+                        return GestureDetector(
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => ObatDetailScreen(obat: obat),
+                            ),
+                          ),
+                          child: Container(
+                            width: 140,
+                            margin: const EdgeInsets.only(right: 12),
+                            decoration: BoxDecoration(
+                              color: colorScheme.surface,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: colorScheme.primary.withOpacity(0.5),
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: ClipRRect(
+                                    borderRadius: const BorderRadius.vertical(
+                                      top: Radius.circular(12),
+                                    ),
+                                    child: imageUrl != null
+                                        ? Image.network(
+                                            imageUrl,
+                                            headers: ApiConfig.imageHeaders,
+                                            width: double.infinity,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (_, __, ___) =>
+                                                const Center(
+                                              child: Icon(
+                                                Icons.medication,
+                                                color: Colors.grey,
+                                              ),
+                                            ),
+                                          )
+                                        : const Center(
+                                            child: Icon(
+                                              Icons.medication,
+                                              color: Colors.grey,
+                                            ),
+                                          ),
+                                  ),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.all(8.0),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        obat.nama,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
                                         ),
-                                      )
-                                    : const Center(
-                                        child: Icon(Icons.medication, color: Colors.grey),
                                       ),
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.all(8.0),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    obat.nama,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontWeight: FontWeight.bold),
+                                      Text(
+                                        "Rp ${formatRupiah(obat.harga)}",
+                                        style: TextStyle(
+                                          color: colorScheme.primary,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  Text(
-                                    "Rp ${formatRupiah(obat.harga)}",
-                                    style: TextStyle(color: colorScheme.primary, fontSize: 12),
-                                  ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                      ),
+                          ),
+                        );
+                      },
                     );
                   },
                 ),
@@ -319,6 +403,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     child: imageUrl != null
                                         ? Image.network(
                                             imageUrl,
+                                            headers: ApiConfig.imageHeaders,
                                             width: double.infinity,
                                             fit: BoxFit.cover,
                                             errorBuilder:

@@ -29,7 +29,10 @@ class HttpClient {
     bool authenticated = true,
     bool jsonContent = false,
   }) async {
-    final headers = <String, String>{'Accept': 'application/json'};
+    final headers = <String, String>{
+      'Accept': 'application/json',
+      'ngrok-skip-browser-warning': 'true',
+    };
 
     if (jsonContent) {
       headers['Content-Type'] = 'application/json';
@@ -133,6 +136,7 @@ class HttpClient {
 
     final request = http.MultipartRequest('POST', uri);
     request.headers['Accept'] = 'application/json';
+    request.headers['ngrok-skip-browser-warning'] = 'true';
     if (token != null) {
       request.headers['Authorization'] = 'Bearer $token';
     }

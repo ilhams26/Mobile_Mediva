@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/order.dart';
 import '../services/api_service.dart';
+import '../services/order_service.dart';
 import '../utils/currency_formatter.dart';
 
 class OrderScreen extends StatefulWidget {
@@ -26,8 +27,8 @@ class _OrderScreenState extends State<OrderScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final rawOrders = await ApiService.getOrders();
-      final allOrders = rawOrders.map((e) => Order.fromJson(e)).toList();
+      final allOrders = await ApiService.getOrders();
+      if (!mounted) return;
 
       setState(() {
         _activeOrders = allOrders.where((order) => order.isActive).toList();
@@ -35,12 +36,68 @@ class _OrderScreenState extends State<OrderScreen> {
         _isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() => _isLoading = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal memuat pesanan: $e')),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal memuat pesanan: $e')),
+      );
+    }
+  }
+
+  Future<void> _handlePayNow(Order order) async {
+    final result = await OrderService.payExistingOrder(context, order);
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.success
+              ? (result.message ?? 'Pembayaran diproses.')
+              : (result.errorMessage ?? 'Gagal membuka pembayaran.'),
+        ),
+        backgroundColor: result.success ? Colors.green : Colors.red,
+      ),
+    );
+    await _fetchOrders();
+  }
+
+  Future<void> _handleCancelOrder(Order order) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Batalkan Pesanan'),
+        content: Text(
+          'Apakah Anda yakin ingin membatalkan pesanan ${order.orderCode}?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Tidak'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text(
+              'Ya, Batalkan',
+              style: TextStyle(color: Colors.red),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final result = await ApiService.cancelOrder(order.id);
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result.message),
+        backgroundColor: result.success ? Colors.green : Colors.red,
+      ),
+    );
+    if (result.success) {
+      await _fetchOrders();
     }
   }
 
@@ -138,7 +195,7 @@ class _OrderScreenState extends State<OrderScreen> {
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
-                          order.status.toUpperCase(),
+                          order.statusLabel,
                           style: TextStyle(
                             color: isHistory
                                 ? (isDark
@@ -159,6 +216,22 @@ class _OrderScreenState extends State<OrderScreen> {
                       color: colorScheme.onSurface,
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  Text(
+                    "${order.paymentMethodLabel} • ${order.paymentStatus == 'paid' ? 'Lunas' : 'Belum Bayar'}",
+                    style: const TextStyle(color: Colors.grey, fontSize: 12),
+                  ),
+                  if (order.resepDetail != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      "Resep #${order.resepDetail!.id}: ${order.resepDetail!.statusLabel}",
+                      style: TextStyle(
+                        color: colorScheme.primary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -186,12 +259,34 @@ class _OrderScreenState extends State<OrderScreen> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: const Text(
-                        "Menunggu Pembayaran",
+                        "Menunggu Pembayaran Midtrans",
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: Colors.red,
                           fontWeight: FontWeight.bold,
                         ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: () => _handlePayNow(order),
+                        child: const Text("Bayar Sekarang"),
+                      ),
+                    ),
+                  ],
+                  if (order.canBeCancelled) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.red,
+                          side: const BorderSide(color: Colors.red),
+                        ),
+                        onPressed: () => _handleCancelOrder(order),
+                        child: const Text("Batalkan Pesanan"),
                       ),
                     ),
                   ],

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 class AiChatBottomSheet extends StatefulWidget {
   final List<Map<String, String>> chatHistory;
-  final Function(String) onSendMessage;
+  final Future<String?> Function(String) onSendMessage;
 
   const AiChatBottomSheet({
     super.key,
@@ -16,25 +16,47 @@ class AiChatBottomSheet extends StatefulWidget {
 
 class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
   final TextEditingController _messageController = TextEditingController();
-  final ScrollController _scrollController = ScrollController();
+  bool _isSending = false;
+  String? _errorMessage;
 
-  void _send() {
-    final text = _messageController.text.trim();
-    if (text.isEmpty) return;
-
-    widget.onSendMessage(text);
-    _messageController.clear();
-
-    // Scroll to bottom
-    Future.delayed(const Duration(milliseconds: 100), () {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
+  void _scrollToBottom(ScrollController scrollController) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (scrollController.hasClients) {
+        scrollController.animateTo(
+          scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 250),
           curve: Curves.easeOut,
         );
       }
     });
+  }
+
+  Future<void> _send(ScrollController scrollController) async {
+    if (_isSending) return;
+    final text = _messageController.text.trim();
+    if (text.isEmpty) return;
+
+    _messageController.clear();
+    setState(() {
+      _isSending = true;
+      _errorMessage = null;
+    });
+    _scrollToBottom(scrollController);
+
+    final error = await widget.onSendMessage(text);
+    if (!mounted) return;
+
+    setState(() {
+      _isSending = false;
+      _errorMessage = error;
+    });
+    _scrollToBottom(scrollController);
+  }
+
+  @override
+  void dispose() {
+    _messageController.dispose();
+    super.dispose();
   }
 
   @override
@@ -43,9 +65,9 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return DraggableScrollableSheet(
-      initialChildSize: 0.6,
-      minChildSize: 0.3,
-      maxChildSize: 0.9,
+      initialChildSize: 0.65,
+      minChildSize: 0.35,
+      maxChildSize: 0.92,
       expand: false,
       builder: (_, controller) {
         return Container(
@@ -90,8 +112,39 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
                 child: ListView.builder(
                   controller: controller, // Allows dragging to expand
                   padding: const EdgeInsets.all(16),
-                  itemCount: widget.chatHistory.length,
+                  itemCount: widget.chatHistory.length + (_isSending ? 1 : 0),
                   itemBuilder: (context, index) {
+                    if (_isSending && index == widget.chatHistory.length) {
+                      return Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 12),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isDark
+                                ? Colors.grey.shade800
+                                : Colors.grey.shade200,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                              SizedBox(width: 10),
+                              Text("Mediva AI sedang mengetik..."),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+
                     final chat = widget.chatHistory[index];
                     final isUser = chat['sender'] == 'user';
 
@@ -135,6 +188,28 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
                 ),
               ),
 
+              if (_errorMessage != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 6),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.red.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.redAccent),
+                    ),
+                    child: Text(
+                      _errorMessage!,
+                      style: const TextStyle(
+                        color: Colors.redAccent,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ),
+
               // Input field
               Padding(
                 padding: EdgeInsets.only(
@@ -148,6 +223,7 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
                     Expanded(
                       child: TextField(
                         controller: _messageController,
+                        enabled: !_isSending,
                         decoration: InputDecoration(
                           hintText: "Tanya seputar obat atau gejala...",
                           border: OutlineInputBorder(
@@ -158,15 +234,16 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
                             vertical: 12,
                           ),
                         ),
-                        onSubmitted: (_) => _send(),
+                        onSubmitted: (_) => _send(controller),
                       ),
                     ),
                     const SizedBox(width: 8),
                     CircleAvatar(
-                      backgroundColor: colorScheme.primary,
+                      backgroundColor:
+                          _isSending ? Colors.grey : colorScheme.primary,
                       child: IconButton(
                         icon: const Icon(Icons.send, color: Colors.white),
-                        onPressed: _send,
+                        onPressed: _isSending ? null : () => _send(controller),
                       ),
                     ),
                   ],
