@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/order.dart';
@@ -16,6 +18,8 @@ class OrderScreen extends StatefulWidget {
 
 class _OrderScreenState extends State<OrderScreen> {
   bool _isLoading = true;
+  bool _isSyncingExpired = false;
+  Timer? _countdownTimer;
   List<Order> _activeOrders = [];
   List<Order> _historyOrders = [];
 
@@ -25,8 +29,62 @@ class _OrderScreenState extends State<OrderScreen> {
     _fetchOrders();
   }
 
-  Future<void> _fetchOrders() async {
-    setState(() => _isLoading = true);
+  @override
+  void dispose() {
+    _countdownTimer?.cancel();
+    super.dispose();
+  }
+
+  void _syncCountdownTimer() {
+    _countdownTimer?.cancel();
+    final hasPendingTimer = _activeOrders.any(
+      (order) => order.paymentStatus == 'unpaid' && order.expiresAt != null,
+    );
+    if (!hasPendingTimer) return;
+
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final hasNewlyExpired = _activeOrders.any((o) => o.isPaymentExpired);
+      if (hasNewlyExpired && !_isSyncingExpired) {
+        _isSyncingExpired = true;
+        _fetchOrders(showSkeleton: false);
+      } else {
+        setState(() {});
+      }
+    });
+  }
+
+  String _formatOnlineCountdown(Order order) {
+    final remaining = order.remainingPaymentTime;
+    if (remaining == null) {
+      return 'Menunggu Pembayaran Online • Batas waktu 15 menit';
+    }
+    if (remaining <= Duration.zero) {
+      return 'Batas waktu pembayaran habis...';
+    }
+    final totalSeconds = remaining.inSeconds;
+    final minutes = (totalSeconds ~/ 60).toString().padLeft(2, '0');
+    final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
+    return 'Menunggu Pembayaran Online • Sisa $minutes:$seconds';
+  }
+
+  String _formatCashCountdown(Order order) {
+    final remaining = order.remainingPaymentTime;
+    if (remaining == null) {
+      return 'Bayar tunai saat pengambilan di apotek • Batas waktu 48 jam';
+    }
+    if (remaining <= Duration.zero) {
+      return 'Batas waktu pengambilan habis...';
+    }
+    final hours = remaining.inHours;
+    final minutes = remaining.inMinutes.remainder(60);
+    return 'Bayar tunai di apotek • Sisa ${hours}j ${minutes}m';
+  }
+
+  Future<void> _fetchOrders({bool showSkeleton = true}) async {
+    if (showSkeleton) {
+      setState(() => _isLoading = true);
+    }
 
     try {
       final allOrders = await ApiService.getOrders();
@@ -36,10 +94,15 @@ class _OrderScreenState extends State<OrderScreen> {
         _activeOrders = allOrders.where((order) => order.isActive).toList();
         _historyOrders = allOrders.where((order) => !order.isActive).toList();
         _isLoading = false;
+        _isSyncingExpired = false;
       });
+      _syncCountdownTimer();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _isLoading = false);
+      setState(() {
+        _isLoading = false;
+        _isSyncingExpired = false;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Gagal memuat pesanan: $e')),
       );
@@ -245,18 +308,35 @@ class _OrderScreenState extends State<OrderScreen> {
                     const SizedBox(height: 10),
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 9,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.red.shade100,
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: const Text(
-                        "Menunggu Pembayaran Online • Batas waktu 15 menit",
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Colors.red,
-                          fontWeight: FontWeight.bold,
-                        ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.timer_outlined,
+                            size: 16,
+                            color: Colors.red,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              _formatOnlineCountdown(order),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.red,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -268,23 +348,61 @@ class _OrderScreenState extends State<OrderScreen> {
                       ),
                     ),
                   ] else if (order.status != 'dibatalkan' &&
+                      !order.isPaymentExpired &&
                       order.paymentStatus == 'unpaid' &&
                       order.metodePembayaran == 'cash') ...[
                     const SizedBox(height: 10),
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 9,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.amber.shade100,
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: const Text(
-                        "Bayar tunai saat pengambilan di apotek • Batas waktu 48 jam",
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.schedule_outlined,
+                            size: 16,
+                            color: Colors.brown,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              _formatCashCountdown(order),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.brown,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ] else if (isHistory && order.isPaymentExpired) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.red.shade900.withValues(alpha: 0.35)
+                            : Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        "Pesanan dibatalkan otomatis karena melewati batas waktu pembayaran",
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: Colors.brown,
-                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.red.shade200 : Colors.red.shade700,
                           fontSize: 12,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),

@@ -48,6 +48,8 @@ class Order {
   final int? resepId;
   final ResepDetail? resepDetail;
   final String? createdAt;
+  final DateTime? expiresAt;
+  final String? reservationStatus;
   final List<OrderItem> items;
 
   const Order({
@@ -62,23 +64,50 @@ class Order {
     this.resepId,
     this.resepDetail,
     this.createdAt,
+    this.expiresAt,
+    this.reservationStatus,
     required this.items,
   });
 
-  /// Apakah pesanan ini sedang aktif (belum selesai/dibatalkan).
-  bool get isActive =>
-      status == 'diproses' || status == 'siap_diambil';
+  /// Sisa waktu pembayaran jika pesanan masih menunggu pembayaran.
+  Duration? get remainingPaymentTime {
+    if (paymentStatus != 'unpaid' ||
+        status != 'diproses' ||
+        expiresAt == null) {
+      return null;
+    }
+    return expiresAt!.difference(DateTime.now());
+  }
 
-  /// Apakah pesanan menunggu pembayaran Midtrans.
+  /// Apakah batas waktu pembayaran pesanan sudah kedaluwarsa.
+  bool get isPaymentExpired {
+    if (reservationStatus == 'expired') return true;
+    if (paymentStatus == 'unpaid' &&
+        status == 'diproses' &&
+        expiresAt != null) {
+      return !DateTime.now().isBefore(expiresAt!);
+    }
+    return false;
+  }
+
+  /// Apakah pesanan ini sedang aktif (belum selesai/dibatalkan/kedaluwarsa).
+  bool get isActive =>
+      (status == 'diproses' || status == 'siap_diambil') && !isPaymentExpired;
+
+  /// Apakah pesanan menunggu pembayaran online dan belum kedaluwarsa.
   bool get isWaitingPayment =>
       paymentStatus == 'unpaid' &&
       metodePembayaran == 'midtrans' &&
-      status != 'dibatalkan';
+      status == 'diproses' &&
+      !isPaymentExpired;
 
   /// Apakah pesanan masih bisa dibatalkan oleh pembeli.
-  bool get canBeCancelled => status == 'diproses';
+  bool get canBeCancelled => status == 'diproses' && !isPaymentExpired;
 
   String get statusLabel {
+    if (isPaymentExpired && (status == 'diproses' || status == 'dibatalkan')) {
+      return 'Kedaluwarsa';
+    }
     switch (status) {
       case 'diproses':
         return 'Diproses';
@@ -118,13 +147,36 @@ class Order {
         ? json['resep_detail'] as Map<String, dynamic>
         : null;
 
+    final status = json['status']?.toString() ?? '';
+    final paymentStatus = json['payment_status']?.toString() ?? '';
+    final metode = json['metode_pembayaran']?.toString() ?? '';
+    final createdAtStr = json['created_at']?.toString();
+
+    DateTime? parsedExpiresAt = json['expires_at'] != null
+        ? DateTime.tryParse(json['expires_at'].toString())?.toLocal()
+        : null;
+
+    if (parsedExpiresAt == null &&
+        status == 'diproses' &&
+        paymentStatus == 'unpaid' &&
+        createdAtStr != null) {
+      final createdDt = DateTime.tryParse(createdAtStr)?.toLocal();
+      if (createdDt != null) {
+        parsedExpiresAt = createdDt.add(
+          metode == 'midtrans'
+              ? const Duration(minutes: 15)
+              : const Duration(hours: 48),
+        );
+      }
+    }
+
     return Order(
       id: json['id'] is int ? json['id'] : int.parse(json['id'].toString()),
       orderCode: json['order_code']?.toString() ?? '-',
       orderSource: json['order_source']?.toString() ?? 'mobile',
-      status: json['status']?.toString() ?? '',
-      paymentStatus: json['payment_status']?.toString() ?? '',
-      metodePembayaran: json['metode_pembayaran']?.toString() ?? '',
+      status: status,
+      paymentStatus: paymentStatus,
+      metodePembayaran: metode,
       totalHarga: double.tryParse(json['total_harga'].toString()) ?? 0,
       snapToken: json['snap_token']?.toString(),
       resepId: parsedResepId ??
@@ -133,7 +185,9 @@ class Order {
               : null),
       resepDetail:
           resepDetailMap != null ? ResepDetail.fromJson(resepDetailMap) : null,
-      createdAt: json['created_at']?.toString(),
+      createdAt: createdAtStr,
+      expiresAt: parsedExpiresAt,
+      reservationStatus: json['reservation_status']?.toString(),
       items: rawItems
           .whereType<Map<String, dynamic>>()
           .map(OrderItem.fromJson)
