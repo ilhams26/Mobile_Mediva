@@ -96,7 +96,7 @@ class Order {
   String get paymentMethodLabel {
     switch (metodePembayaran) {
       case 'midtrans':
-        return 'Midtrans';
+        return 'Pembayaran Online';
       case 'cash':
         return 'Tunai di Apotek';
       default:

@@ -101,9 +101,16 @@ class AiChatService extends ChangeNotifier {
       if (result.success && result.data != null) {
         final reply = result.data!['reply']?.toString().trim() ?? '';
         final disclaimer = result.data!['disclaimer']?.toString().trim() ?? '';
-        final fullMessage = (disclaimer.isNotEmpty &&
+        final showDisclaimer = result.data!['show_disclaimer'] != false;
+        final lowerReply = reply.toLowerCase();
+        final alreadyHasNote = lowerReply.contains('catatan:') ||
+            lowerReply.contains('perhatian:') ||
+            lowerReply.contains('bukan pengganti diagnosis') ||
+            (disclaimer.isNotEmpty && reply.contains(disclaimer));
+        final fullMessage = (showDisclaimer &&
+                disclaimer.isNotEmpty &&
                 reply.isNotEmpty &&
-                !reply.contains(disclaimer))
+                !alreadyHasNote)
             ? '$reply\n\nCatatan: $disclaimer'
             : reply;
 

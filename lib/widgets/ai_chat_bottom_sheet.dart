@@ -11,8 +11,11 @@ class AiChatBottomSheet extends StatefulWidget {
 
 class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
   final TextEditingController _messageController = TextEditingController();
+  final DraggableScrollableController _sheetController =
+      DraggableScrollableController();
   final AiChatService _chatService = AiChatService.instance;
   ScrollController? _activeScrollController;
+  bool _isFullScreen = false;
 
   static const List<String> _quickPrompts = [
     'Obat untuk demam?',
@@ -23,11 +26,33 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
   @override
   void initState() {
     super.initState();
+    _sheetController.addListener(_onSheetSizeChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _chatService.setSheetOpen(true);
       _scrollToBottom();
     });
     _chatService.addListener(_onChatUpdated);
+  }
+
+  void _onSheetSizeChanged() {
+    if (!mounted || !_sheetController.isAttached) return;
+    final full = _sheetController.size >= 0.96;
+    if (full != _isFullScreen) {
+      setState(() => _isFullScreen = full);
+    }
+  }
+
+  void _toggleFullScreen() {
+    final targetSize = _isFullScreen ? 0.72 : 1.0;
+    if (_sheetController.isAttached) {
+      _sheetController.animateTo(
+        targetSize,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      setState(() => _isFullScreen = !_isFullScreen);
+    }
   }
 
   void _onChatUpdated() {
@@ -62,6 +87,8 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
 
   @override
   void dispose() {
+    _sheetController.removeListener(_onSheetSizeChanged);
+    _sheetController.dispose();
     _chatService.removeListener(_onChatUpdated);
     _chatService.setSheetOpen(false);
     _messageController.dispose();
@@ -73,6 +100,11 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final maxBubbleWidth = MediaQuery.of(context).size.width * 0.78;
+    final topSafePadding =
+        _isFullScreen ? MediaQuery.of(context).padding.top : 0.0;
+    final sheetRadius = _isFullScreen
+        ? BorderRadius.zero
+        : const BorderRadius.vertical(top: Radius.circular(22));
 
     return ListenableBuilder(
       listenable: _chatService,
@@ -82,9 +114,10 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
         final errorMessage = _chatService.errorMessage;
 
         return DraggableScrollableSheet(
+          controller: _sheetController,
           initialChildSize: 0.72,
           minChildSize: 0.45,
-          maxChildSize: 0.94,
+          maxChildSize: 1.0,
           expand: false,
           builder: (_, controller) {
             _activeScrollController = controller;
@@ -92,9 +125,7 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
             return Container(
               decoration: BoxDecoration(
                 color: colorScheme.surface,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(22),
-                ),
+                borderRadius: sheetRadius,
               ),
               child: SafeArea(
                 top: false,
@@ -102,26 +133,30 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
                   children: [
                     // Drag handle + Header
                     Container(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 8, 12),
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        8 + topSafePadding,
+                        8,
+                        12,
+                      ),
                       decoration: BoxDecoration(
                         color: colorScheme.primary.withValues(alpha: 0.1),
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(22),
-                        ),
+                        borderRadius: sheetRadius,
                       ),
                       child: Column(
                         children: [
-                          Container(
-                            width: 40,
-                            height: 4,
-                            margin: const EdgeInsets.only(bottom: 10),
-                            decoration: BoxDecoration(
-                              color: colorScheme.onSurface.withValues(
-                                alpha: 0.25,
+                          if (!_isFullScreen)
+                            Container(
+                              width: 40,
+                              height: 4,
+                              margin: const EdgeInsets.only(bottom: 10),
+                              decoration: BoxDecoration(
+                                color: colorScheme.onSurface.withValues(
+                                  alpha: 0.25,
+                                ),
+                                borderRadius: BorderRadius.circular(2),
                               ),
-                              borderRadius: BorderRadius.circular(2),
                             ),
-                          ),
                           Row(
                             children: [
                               const Text("🤖", style: TextStyle(fontSize: 24)),
@@ -154,6 +189,17 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
                                     ),
                                   ],
                                 ),
+                              ),
+                              IconButton(
+                                tooltip: _isFullScreen
+                                    ? "Kecilkan tampilan"
+                                    : "Perbesar satu layar",
+                                icon: Icon(
+                                  _isFullScreen
+                                      ? Icons.fullscreen_exit_rounded
+                                      : Icons.fullscreen_rounded,
+                                ),
+                                onPressed: _toggleFullScreen,
                               ),
                               IconButton(
                                 tooltip: "Kecilkan (AI tetap berjalan)",

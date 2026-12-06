@@ -127,8 +127,7 @@ class _CartScreenState extends State<CartScreen> {
                       value: 'midtrans',
                       groupValue: selectedMethod,
                       contentPadding: EdgeInsets.zero,
-                      title: const Text("Pembayaran Online (Midtrans)"),
-                      subtitle: const Text("Reservasi stok 15 menit"),
+                      title: const Text("Pembayaran Online"),
                       onChanged: isSubmitting
                           ? null
                           : (val) => setModalState(() => selectedMethod = val!),
@@ -137,8 +136,7 @@ class _CartScreenState extends State<CartScreen> {
                       value: 'cash',
                       groupValue: selectedMethod,
                       contentPadding: EdgeInsets.zero,
-                      title: const Text("Tunai di Apotek (Cash)"),
-                      subtitle: const Text("Reservasi stok 48 jam saat pengambilan"),
+                      title: const Text("Tunai di Apotek"),
                       onChanged: isSubmitting
                           ? null
                           : (val) => setModalState(() => selectedMethod = val!),

@@ -259,7 +259,7 @@ class _OrderScreenState extends State<OrderScreen> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: const Text(
-                        "Menunggu Pembayaran Midtrans",
+                        "Menunggu Pembayaran Online • Batas waktu 15 menit",
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           color: Colors.red,
@@ -273,6 +273,27 @@ class _OrderScreenState extends State<OrderScreen> {
                       child: ElevatedButton(
                         onPressed: () => _handlePayNow(order),
                         child: const Text("Bayar Sekarang"),
+                      ),
+                    ),
+                  ] else if (order.status != 'dibatalkan' &&
+                      order.paymentStatus == 'unpaid' &&
+                      order.metodePembayaran == 'cash') ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.shade100,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Text(
+                        "Bayar tunai saat pengambilan di apotek • Batas waktu 48 jam",
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Colors.brown,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                        ),
                       ),
                     ),
                   ],
