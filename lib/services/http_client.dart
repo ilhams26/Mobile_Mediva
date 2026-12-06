@@ -5,28 +5,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/api_config.dart';
 
-/// HTTP client terpusat yang menangani header dan autentikasi JWT secara otomatis.
-///
-/// Semua pemanggilan API harus melewati class ini agar:
-/// - Token hanya diambil dari SharedPreferences di satu tempat
-/// - Header `Accept` dan `Authorization` selalu konsisten
-/// - Tidak ada duplikasi boilerplate di setiap method service
 class HttpClient {
   HttpClient._();
 
-  /// Mengambil token JWT yang tersimpan, atau `null` jika belum login.
   static Future<String?> _getToken() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(ApiConfig.tokenKey);
   }
 
-  /// Menyimpan token JWT setelah login berhasil.
+  /// Menyimpan Laravel Sanctum Bearer Token setelah login atau verifikasi OTP berhasil.
   static Future<void> saveToken(String token) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(ApiConfig.tokenKey, token);
   }
 
-  /// Menghapus token JWT saat logout.
   static Future<void> clearToken() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(ApiConfig.tokenKey);
@@ -53,8 +45,8 @@ class HttpClient {
     return headers;
   }
 
-  /// [endpoint] path relatif terhadap baseUrl (contoh: `/me`, `/obats`).
-  /// [authenticated] jika `true`, token JWT akan disertakan.
+  /// [endpoint] path relatif terhadap baseUrl (contoh: `/profile`, `/katalog/obats`).
+  /// [authenticated] jika `true`, Laravel Sanctum Bearer Token akan disertakan.
   /// [queryParams] parameter query opsional.
   static Future<http.Response> get(
     String endpoint, {
@@ -102,6 +94,20 @@ class HttpClient {
     final uri = Uri.parse('${ApiConfig.baseUrl}$endpoint');
     final headers = await _buildHeaders(authenticated: authenticated);
     return http.put(uri, headers: headers, body: body);
+  }
+
+  /// HTTP PUT request dengan body JSON.
+  static Future<http.Response> putJson(
+    String endpoint, {
+    bool authenticated = true,
+    required Map<String, dynamic> body,
+  }) async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}$endpoint');
+    final headers = await _buildHeaders(
+      authenticated: authenticated,
+      jsonContent: true,
+    );
+    return http.put(uri, headers: headers, body: json.encode(body));
   }
 
   /// HTTP PATCH request.

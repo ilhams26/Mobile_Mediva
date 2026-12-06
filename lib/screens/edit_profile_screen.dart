@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../models/user_profile.dart';
 import '../services/api_service.dart';
+import '../services/http_client.dart';
+import 'login_screen.dart';
 
 class EditProfileScreen extends StatefulWidget {
   final UserProfile? userData;
@@ -20,8 +22,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   // Controller Password
   TextEditingController oldPassController = TextEditingController();
   TextEditingController newPassController = TextEditingController();
+  TextEditingController confirmPassController = TextEditingController();
   bool _isObscureOld = true;
   bool _isObscureNew = true;
+  bool _isObscureConfirm = true;
 
   @override
   void initState() {
@@ -39,40 +43,62 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
   }
 
+  @override
+  void dispose() {
+    nameController.dispose();
+    dobController.dispose();
+    oldPassController.dispose();
+    newPassController.dispose();
+    confirmPassController.dispose();
+    super.dispose();
+  }
+
   void _simpanProfil() async {
+    final username = nameController.text.trim();
+    if (username.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Nama / Username tidak boleh kosong.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('Menyimpan profil...')));
-    bool sukses = await ApiService.updateProfile(
-      nameController.text,
-      dobController.text,
-      selectedGender ?? '',
+
+    final result = await ApiService.updateProfile(
+      username: username,
+      tanggalLahir: dobController.text.trim(),
+      jenisKelamin: selectedGender,
     );
 
-    if (sukses) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Profil berhasil diperbarui!'),
-            backgroundColor: Colors.green,
-          ),
-        );
-        Navigator.pop(context, true); // Kembali bawa nilai true
-      }
+    if (!mounted) return;
+
+    if (result.success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.message),
+          backgroundColor: Colors.green,
+        ),
+      );
+      Navigator.pop(context, true); // Kembali bawa nilai true
     } else {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Gagal memperbarui profil'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.message),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
   }
 
   void _simpanPassword() async {
-    if (oldPassController.text.isEmpty || newPassController.text.isEmpty) {
+    if (oldPassController.text.isEmpty ||
+        newPassController.text.isEmpty ||
+        confirmPassController.text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Isi semua kolom password!'),
@@ -81,10 +107,19 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       );
       return;
     }
-    if (newPassController.text.length < 6) {
+    if (newPassController.text.length < 8) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Password baru minimal 6 karakter!'),
+          content: Text('Password baru minimal 8 karakter!'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+    if (newPassController.text != confirmPassController.text) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Konfirmasi password tidak cocok!'),
           backgroundColor: Colors.red,
         ),
       );
@@ -94,36 +129,47 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(const SnackBar(content: Text('Mengubah password...')));
-    bool sukses = await ApiService.changePassword(
-      oldPassController.text,
-      newPassController.text,
+
+    final result = await ApiService.changePassword(
+      currentPassword: oldPassController.text,
+      password: newPassController.text,
+      passwordConfirmation: confirmPassController.text,
     );
 
-    if (sukses) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Password berhasil diubah!'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
-      oldPassController.clear();
-      newPassController.clear();
+    if (!mounted) return;
+
+    if (result.success) {
+      await HttpClient.clearToken();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.message),
+          backgroundColor: Colors.green,
+        ),
+      );
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const LoginScreen()),
+        (route) => false,
+      );
     } else {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Password lama salah atau terjadi kesalahan'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.message),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final yesterday = DateTime.now().subtract(const Duration(days: 1));
+    final parsedDob = DateTime.tryParse(dobController.text);
+    final initialDob = (parsedDob != null && !parsedDob.isAfter(yesterday))
+        ? parsedDob
+        : DateTime(2000, 1, 1);
+
     return Scaffold(
       appBar: AppBar(title: const Text("Edit Profil & Keamanan")),
       body: SingleChildScrollView(
@@ -155,9 +201,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               onTap: () async {
                 DateTime? pickedDate = await showDatePicker(
                   context: context,
-                  initialDate: DateTime(2006, 1, 26),
+                  initialDate: initialDob,
                   firstDate: DateTime(1950),
-                  lastDate: DateTime.now(),
+                  lastDate: yesterday,
                 );
                 if (pickedDate != null) {
                   setState(
@@ -218,7 +264,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               controller: newPassController,
               obscureText: _isObscureNew,
               decoration: InputDecoration(
-                labelText: 'Password Baru',
+                labelText: 'Password Baru (min. 8 karakter)',
                 prefixIcon: const Icon(Icons.lock),
                 suffixIcon: IconButton(
                   icon: Icon(
@@ -226,6 +272,22 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   ),
                   onPressed: () =>
                       setState(() => _isObscureNew = !_isObscureNew),
+                ),
+              ),
+            ),
+            const SizedBox(height: 15),
+            TextField(
+              controller: confirmPassController,
+              obscureText: _isObscureConfirm,
+              decoration: InputDecoration(
+                labelText: 'Konfirmasi Password Baru',
+                prefixIcon: const Icon(Icons.lock_reset),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _isObscureConfirm ? Icons.visibility_off : Icons.visibility,
+                  ),
+                  onPressed: () =>
+                      setState(() => _isObscureConfirm = !_isObscureConfirm),
                 ),
               ),
             ),

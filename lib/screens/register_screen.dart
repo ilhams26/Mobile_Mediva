@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import 'main_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -12,38 +13,97 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _confirmPasswordController =
+      TextEditingController();
+  final TextEditingController _otpController = TextEditingController();
 
   bool _isLoading = false;
   bool _obscurePassword = true;
+  bool _obscureConfirmPassword = true;
+  bool _isOtpStep = false;
+  String _registeredPhone = '';
 
   Future<void> _handleRegister() async {
     String name = _nameController.text.trim();
     String phone = _phoneController.text.trim();
-    String password = _passwordController.text.trim();
+    String password = _passwordController.text;
+    String confirmPassword = _confirmPasswordController.text;
 
-    if (name.isEmpty) return _showError("Nama Lengkap tidak boleh kosong.");
+    if (name.isEmpty) return _showError("Username tidak boleh kosong.");
     if (phone.isEmpty || phone.length < 10) {
       return _showError("Nomor HP tidak valid.");
     }
-    if (password.isEmpty || password.length < 6) {
-      return _showError("Password minimal 6 karakter.");
+    if (password.isEmpty || password.length < 8) {
+      return _showError("Password minimal 8 karakter.");
+    }
+    if (password != confirmPassword) {
+      return _showError("Konfirmasi password tidak cocok.");
     }
 
     setState(() => _isLoading = true);
 
-    bool sukses = await ApiService.registerPembeli(name, phone, password);
+    final result = await ApiService.registerPembeli(
+      username: name,
+      noHp: phone,
+      password: password,
+      passwordConfirmation: confirmPassword,
+    );
 
-    if (mounted) setState(() => _isLoading = false);
+    if (!mounted) return;
+    setState(() => _isLoading = false);
 
-    if (sukses) {
-      _showSuccess("Pendaftaran berhasil! Silakan masuk.");
+    if (result.success) {
+      setState(() {
+        _registeredPhone = phone;
+        _isOtpStep = true;
+      });
+      _showSuccess(result.message);
+    } else {
+      _showError(result.message);
+    }
+  }
 
-      if (mounted) {
+  Future<void> _handleVerifyOtp() async {
+    final otp = _otpController.text.trim();
+    if (otp.length != 6) {
+      return _showError("Kode OTP harus 6 digit angka.");
+    }
+
+    setState(() => _isLoading = true);
+
+    final result = await ApiService.verifyOtpRegister(
+      noHp: _registeredPhone,
+      otp: otp,
+    );
+
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (result.success) {
+      _showSuccess(result.message);
+      final token = result.data?['token']?.toString();
+      if (token != null && token.isNotEmpty) {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (context) => const MainScreen()),
+          (route) => false,
+        );
+      } else {
         Navigator.pop(context);
       }
     } else {
-      _showError("Pendaftaran gagal. Nomor HP mungkin sudah terdaftar.");
+      _showError(result.message);
     }
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _phoneController.dispose();
+    _passwordController.dispose();
+    _confirmPasswordController.dispose();
+    _otpController.dispose();
+    super.dispose();
   }
 
   void _showError(String msg) => ScaffoldMessenger.of(context).showSnackBar(
@@ -87,7 +147,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  "Daftar Akun Baru",
+                  _isOtpStep ? "Verifikasi Kode OTP" : "Daftar Akun Baru",
                   style: TextStyle(
                     color: colorScheme.primary,
                     fontSize: 14,
@@ -96,83 +156,174 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ),
                 const SizedBox(height: 25),
 
-                TextField(
-                  controller: _nameController,
-                  keyboardType: TextInputType.name,
-                  decoration: InputDecoration(
-                    labelText: 'Nama Lengkap (Username)',
-                    prefixIcon: Icon(
-                      Icons.person_outline,
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 15),
-
-                TextField(
-                  controller: _phoneController,
-                  keyboardType: TextInputType.phone,
-                  decoration: InputDecoration(
-                    labelText: 'Nomor HP (WhatsApp Aktif)',
-                    prefixIcon: Icon(
-                      Icons.phone_android,
-                      color: colorScheme.primary,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 15),
-
-                TextField(
-                  controller: _passwordController,
-                  obscureText: _obscurePassword,
-                  decoration: InputDecoration(
-                    labelText: 'Password Baru',
-                    prefixIcon: Icon(
-                      Icons.lock_outline,
-                      color: colorScheme.primary,
-                    ),
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        _obscurePassword
-                            ? Icons.visibility_off
-                            : Icons.visibility,
-                        color: Colors.grey,
+                if (!_isOtpStep) ...[
+                  TextField(
+                    controller: _nameController,
+                    keyboardType: TextInputType.name,
+                    decoration: InputDecoration(
+                      labelText: 'Nama Lengkap (Username)',
+                      prefixIcon: Icon(
+                        Icons.person_outline,
+                        color: colorScheme.primary,
                       ),
-                      onPressed: () {
-                        setState(() {
-                          _obscurePassword = !_obscurePassword;
-                        });
-                      },
                     ),
                   ),
-                ),
-                const SizedBox(height: 30),
+                  const SizedBox(height: 15),
 
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 15),
+                  TextField(
+                    controller: _phoneController,
+                    keyboardType: TextInputType.phone,
+                    decoration: InputDecoration(
+                      labelText: 'Nomor HP (WhatsApp Aktif)',
+                      prefixIcon: Icon(
+                        Icons.phone_android,
+                        color: colorScheme.primary,
+                      ),
                     ),
-                    onPressed: _isLoading ? null : _handleRegister,
-                    child: _isLoading
-                        ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Text(
-                            "Daftar Akun",
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
                   ),
-                ),
+                  const SizedBox(height: 15),
+
+                  TextField(
+                    controller: _passwordController,
+                    obscureText: _obscurePassword,
+                    decoration: InputDecoration(
+                      labelText: 'Password Baru (min. 8 karakter)',
+                      prefixIcon: Icon(
+                        Icons.lock_outline,
+                        color: colorScheme.primary,
+                      ),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscurePassword
+                              ? Icons.visibility_off
+                              : Icons.visibility,
+                          color: Colors.grey,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _obscurePassword = !_obscurePassword;
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 15),
+
+                  TextField(
+                    controller: _confirmPasswordController,
+                    obscureText: _obscureConfirmPassword,
+                    decoration: InputDecoration(
+                      labelText: 'Konfirmasi Password',
+                      prefixIcon: Icon(
+                        Icons.lock_reset,
+                        color: colorScheme.primary,
+                      ),
+                      suffixIcon: IconButton(
+                        icon: Icon(
+                          _obscureConfirmPassword
+                              ? Icons.visibility_off
+                              : Icons.visibility,
+                          color: Colors.grey,
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _obscureConfirmPassword = !_obscureConfirmPassword;
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 30),
+
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                      ),
+                      onPressed: _isLoading ? null : _handleRegister,
+                      child: _isLoading
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text(
+                              "Daftar Akun",
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                    ),
+                  ),
+                ] else ...[
+                  Text(
+                    "Masukkan 6 digit kode OTP yang dikirim ke $_registeredPhone",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: colorScheme.onSurface.withOpacity(0.7),
+                      fontSize: 13,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+
+                  TextField(
+                    controller: _otpController,
+                    keyboardType: TextInputType.number,
+                    maxLength: 6,
+                    decoration: InputDecoration(
+                      labelText: 'Kode OTP (6 Digit)',
+                      prefixIcon: Icon(
+                        Icons.verified_user_outlined,
+                        color: colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                      ),
+                      onPressed: _isLoading ? null : _handleVerifyOtp,
+                      child: _isLoading
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text(
+                              "Verifikasi OTP",
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+
+                  TextButton(
+                    onPressed: _isLoading
+                        ? null
+                        : () {
+                            setState(() {
+                              _isOtpStep = false;
+                              _otpController.clear();
+                            });
+                          },
+                    child: const Text("Ubah Data Pendaftaran"),
+                  ),
+                ],
 
                 const SizedBox(height: 20),
 
