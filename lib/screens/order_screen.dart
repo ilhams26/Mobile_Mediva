@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/order.dart';
 import '../services/api_service.dart';
@@ -221,7 +221,7 @@ class _OrderScreenState extends State<OrderScreen> {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
               side: BorderSide(
-                color: colorScheme.outline.withOpacity(0.3),
+                color: colorScheme.outline.withValues(alpha: 0.3),
               ),
             ),
             child: Padding(
@@ -246,7 +246,7 @@ class _OrderScreenState extends State<OrderScreen> {
                               ? (isDark
                                   ? Colors.grey.shade800
                                   : Colors.grey.shade200)
-                              : colorScheme.secondary.withOpacity(0.2),
+                              : colorScheme.secondary.withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
