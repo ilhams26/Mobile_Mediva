@@ -1,0 +1,9 @@
+$kind: http-request
+url: "{{base_url}}/api/register"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: text
+  content: '{"username": "testuser", "no_hp": "081234567890", "password": "password123", "password_confirmation": "password123", "jenis_kelamin": "L", "tanggal_lahir": "1990-01-01"}'
+order: 2000

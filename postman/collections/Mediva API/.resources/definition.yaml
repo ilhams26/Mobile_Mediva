@@ -1,0 +1,5 @@
+$kind: collection
+description: API Collection untuk sistem e-commerce obat Mediva - Complete Testing Suite
+variables:
+  base_url: http://localhost:8000
+  access_token: ""

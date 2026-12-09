@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/notification_item.dart';
 import '../services/api_service.dart';
 import '../services/cart_service.dart';
+import '../widgets/shimmer_skeleton.dart';
 
 class NotificationScreen extends StatefulWidget {
   const NotificationScreen({super.key});
@@ -25,6 +26,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
   Future<void> _fetchNotifications() async {
     setState(() => isLoading = true);
     final data = await ApiService.getNotifications();
+    if (!mounted) return;
     setState(() {
       notifications = data;
       isLoading = false;
@@ -52,7 +54,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
         ),
       ),
       body: isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const NotificationListSkeleton()
           : notifications.isEmpty
               ? Center(
                   child: Column(
@@ -138,6 +140,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                             if (notif.isPrescriptionApproved) {
                               SharedPreferences prefs =
                                   await SharedPreferences.getInstance();
+                              if (!context.mounted) return;
                               bool isUsed = prefs.getBool(
                                       'resep_used_${notif.id}') ??
                                   false;

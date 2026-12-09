@@ -26,6 +26,7 @@ class CartService {
         id: medicine.id,
         nama: medicine.nama,
         harga: medicine.harga,
+        jenis: medicine.jenis,
         qty: 1,
         stokTotal: medicine.stokTotal,
         selected: true,

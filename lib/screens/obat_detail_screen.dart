@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../config/api_config.dart';
 import '../models/medicine.dart';
-import '../services/api_service.dart';
 import '../services/cart_service.dart';
 import '../utils/currency_formatter.dart';
+import '../widgets/shimmer_skeleton.dart';
 import 'upload_resep_screen.dart';
 
 class ObatDetailScreen extends StatelessWidget {
@@ -16,8 +17,7 @@ class ObatDetailScreen extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    // JALUR GAMBAR VPS
-    String imageUrl = "${ApiService.storageUrl}/${obat.foto}";
+    final imageUrl = obat.fotoUrl;
 
     return Scaffold(
       appBar: AppBar(
@@ -34,10 +34,15 @@ class ObatDetailScreen extends StatelessWidget {
               width: double.infinity,
               height: 250,
               color: isDark ? const Color(0xFF2C2C2C) : Colors.grey.shade200,
-              child: obat.foto != null
+              child: imageUrl != null
                   ? Image.network(
                       imageUrl,
+                      headers: ApiConfig.imageHeaders,
                       fit: BoxFit.cover,
+                      loadingBuilder: (context, child, loadingProgress) {
+                        if (loadingProgress == null) return child;
+                        return const ImageShimmerBox();
+                      },
                       errorBuilder: (context, error, stackTrace) => const Icon(
                         Icons.medication_liquid,
                         size: 100,
@@ -83,6 +88,14 @@ class ObatDetailScreen extends StatelessWidget {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
+                  if (obat.kategoriNama != null &&
+                      obat.kategoriNama!.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      obat.kategoriNama!,
+                      style: const TextStyle(color: Colors.grey, fontSize: 13),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
