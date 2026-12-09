@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/cart_item.dart';
 import '../models/resep_item.dart';
@@ -336,7 +336,7 @@ class _CartScreenState extends State<CartScreen> {
                       side: BorderSide(
                         color: item.selected
                             ? colorScheme.primary
-                            : colorScheme.outline.withOpacity(0.3),
+                            : colorScheme.outline.withValues(alpha: 0.3),
                         width: item.selected ? 2.0 : 1.0,
                       ),
                     ),
@@ -460,7 +460,7 @@ class _CartScreenState extends State<CartScreen> {
           color: colorScheme.surface,
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.05),
+              color: Colors.black.withValues(alpha: 0.05),
               blurRadius: 10,
               offset: const Offset(0, -5),
             ),
