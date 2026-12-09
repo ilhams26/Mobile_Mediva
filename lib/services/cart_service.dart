@@ -11,6 +11,12 @@ import '../models/medicine.dart';
 class CartService {
   CartService._();
 
+  /// Notifier jumlah total item di keranjang untuk badge real-time pada Bottom Navigation.
+  static final ValueNotifier<int> cartCountNotifier = ValueNotifier<int>(0);
+
+  static int _totalQuantity(List<CartItem> items) =>
+      items.fold<int>(0, (sum, item) => sum + item.qty);
+
   // Tambah obat ke keranjang. Jika sudah ada, qty bertambah 1.
   static Future<void> addToCart(Medicine medicine) async {
     final items = await getCart();
@@ -58,6 +64,7 @@ class CartService {
         debugPrint('Error parsing cart item: $e');
       }
     }
+    cartCountNotifier.value = _totalQuantity(items);
     return items;
   }
 
@@ -67,6 +74,7 @@ class CartService {
     final List<String> encoded =
         items.map((e) => json.encode(e.toJson())).toList();
     await prefs.setStringList(ApiConfig.cartKey, encoded);
+    cartCountNotifier.value = _totalQuantity(items);
   }
 
   // Hapus item tertentu berdasarkan ID
@@ -80,5 +88,6 @@ class CartService {
   static Future<void> clearCart() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(ApiConfig.cartKey);
+    cartCountNotifier.value = 0;
   }
 }

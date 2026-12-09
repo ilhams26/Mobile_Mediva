@@ -1084,3 +1084,218 @@ class _MedivaRobot2DPainter extends CustomPainter {
         oldDelegate.reducedMotion != reducedMotion;
   }
 }
+
+/// Ikon avatar kompak berbasis kepala 2D Robot Mediva dari layar Onboarding.
+/// Cocok digunakan pada FloatingActionButton & header Mediva AI Assistant
+/// sebagai pengganti emoji robot.
+class MedivaRobotAvatar extends StatelessWidget {
+  const MedivaRobotAvatar({
+    super.key,
+    this.size = 38,
+  });
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: 'Ikon Mediva AI Assistant',
+      image: true,
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: CustomPaint(
+          painter: _MedivaRobotAvatarPainter(),
+        ),
+      ),
+    );
+  }
+}
+
+class _MedivaRobotAvatarPainter extends CustomPainter {
+  static const Color _primaryBlue = Color(0xFF1565C0);
+  static const Color _primaryLight = Color(0xFF1976D2);
+  static const Color _skyBlue = Color(0xFF42A5F5);
+  static const Color _cyanGlow = Color(0xFF4DD0FF);
+  static const Color _visorDark = Color(0xFF0A2350);
+  static const Color _visorDeep = Color(0xFF05132E);
+  static const Color _ceramicTop = Color(0xFFFFFFFF);
+  static const Color _ceramicMid = Color(0xFFE8F1FC);
+  static const Color _ceramicShade = Color(0xFFC5DCF7);
+  static const Color _greenBeacon = Color(0xFF4CAF50);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = math.min(size.width, size.height) / 100.0;
+    canvas.save();
+    canvas.translate(
+      (size.width - 100.0 * scale) / 2,
+      (size.height - 100.0 * scale) / 2,
+    );
+    canvas.scale(scale);
+
+    // 1. Antena & Green Beacon khas Robot Mediva
+    canvas.drawLine(
+      const Offset(50, 26),
+      const Offset(50, 14),
+      Paint()
+        ..color = _ceramicMid
+        ..strokeWidth = 3.8
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawCircle(
+      const Offset(50, 11.5),
+      9.0,
+      Paint()
+        ..color = _greenBeacon.withValues(alpha: 0.38)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+    );
+    canvas.drawCircle(
+      const Offset(50, 11.5),
+      5.4,
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(-0.3, -0.35),
+          colors: [Color(0xFFA5D6A7), Color(0xFF66BB6A), _greenBeacon],
+        ).createShader(const Rect.fromLTWH(44, 6, 12, 12)),
+    );
+    canvas.drawCircle(
+      const Offset(48.4, 9.8),
+      1.5,
+      Paint()..color = Colors.white.withValues(alpha: 0.9),
+    );
+
+    // 2. Ear-pods Kiri & Kanan (Mediva Blue + aksen cyan)
+    for (final side in [-1.0, 1.0]) {
+      final cx = 50.0 + side * 41.0;
+      final earRect = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(cx, 56), width: 12.5, height: 26),
+        const Radius.circular(6),
+      );
+      canvas.drawRRect(
+        earRect,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [_skyBlue, _primaryLight, _primaryBlue],
+          ).createShader(earRect.outerRect),
+      );
+      canvas.drawLine(
+        Offset(cx + side * 2.2, 49.5),
+        Offset(cx + side * 2.2, 62.5),
+        Paint()
+          ..color = _cyanGlow
+          ..strokeWidth = 1.8
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    // 3. Kepala Ceramic White Glossy
+    final headRect = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: const Offset(50, 56), width: 78, height: 64),
+      const Radius.circular(30),
+    );
+    canvas.drawRRect(
+      headRect,
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(-0.35, -0.55),
+          radius: 1.15,
+          colors: [_ceramicTop, _ceramicMid, _ceramicShade],
+          stops: [0.0, 0.58, 1.0],
+        ).createShader(headRect.outerRect),
+    );
+    canvas.drawRRect(
+      headRect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..color = Colors.white.withValues(alpha: 0.75),
+    );
+
+    // Kilau atas kepala
+    canvas.drawArc(
+      const Rect.fromLTWH(20, 28, 42, 16),
+      math.pi * 1.1,
+      math.pi * 0.65,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.8
+        ..strokeCap = StrokeCap.round
+        ..color = Colors.white.withValues(alpha: 0.9),
+    );
+
+    // 4. Visor Gelap Futuristik
+    final visorRect = RRect.fromRectAndRadius(
+      Rect.fromCenter(center: const Offset(50, 58), width: 62, height: 39),
+      const Radius.circular(18),
+    );
+    canvas.drawRRect(
+      visorRect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF10316B), _visorDark, _visorDeep],
+        ).createShader(visorRect.outerRect),
+    );
+    canvas.drawRRect(
+      visorRect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..color = _skyBlue.withValues(alpha: 0.4),
+    );
+
+    // Kilau diagonal visor
+    canvas.save();
+    canvas.clipRRect(visorRect);
+    final gloss = Path()
+      ..moveTo(22, 36)
+      ..lineTo(39, 36)
+      ..lineTo(27, 80)
+      ..lineTo(13, 80)
+      ..close();
+    canvas.drawPath(gloss, Paint()..color = Colors.white.withValues(alpha: 0.10));
+
+    // 5. Mata Glowing Cyan (#4DD0FF) + Catchlight
+    for (final eyeX in [37.5, 62.5]) {
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(eyeX, 55.5), width: 14, height: 18),
+        Paint()
+          ..color = _cyanGlow.withValues(alpha: 0.38)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.5),
+      );
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(eyeX, 55.5), width: 9.2, height: 12.8),
+        Paint()..color = _cyanGlow,
+      );
+      canvas.drawCircle(
+        Offset(eyeX - 1.8, 52.6),
+        2.0,
+        Paint()..color = Colors.white.withValues(alpha: 0.95),
+      );
+    }
+
+    // Senyum micro-LED cyan ramah
+    canvas.drawArc(
+      Rect.fromCenter(center: const Offset(50, 65.5), width: 15, height: 8.5),
+      0.2,
+      math.pi - 0.4,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round
+        ..color = _cyanGlow.withValues(alpha: 0.9),
+    );
+
+    canvas.restore();
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _MedivaRobotAvatarPainter oldDelegate) => false;
+}

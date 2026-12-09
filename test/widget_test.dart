@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:mediva/main.dart';
 import 'package:mediva/screens/login_screen.dart';
+import 'package:mediva/screens/main_screen.dart';
 import 'package:mediva/utils/error_message_helper.dart';
 import 'package:mediva/widgets/captcha_widget.dart';
 import 'package:mediva/widgets/mediva_robot_2d.dart';
@@ -110,5 +111,34 @@ void main() {
     await tester.pump();
 
     expect(controller.inputController.text, 'AB3X9K');
+  });
+
+  testWidgets('MainScreen has 4 bottom nav tabs with Keranjang and MedivaRobotAvatar FAB', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+
+    await tester.pumpWidget(const MaterialApp(home: MainScreen()));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final nav = tester.widget<BottomNavigationBar>(
+      find.byType(BottomNavigationBar),
+    );
+    expect(nav.items.map((item) => item.label).toList(), [
+      'Beranda',
+      'Keranjang',
+      'Pesanan',
+      'Profil',
+    ]);
+
+    expect(find.byType(MedivaRobotAvatar), findsOneWidget);
+    expect(find.text('🤖'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byIcon(Icons.shopping_cart_outlined),
+      ),
+      findsNothing,
+    );
   });
 }
