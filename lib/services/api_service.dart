@@ -11,6 +11,7 @@ import '../models/notification_item.dart';
 import '../models/order.dart';
 import '../models/resep_item.dart';
 import '../models/user_profile.dart';
+import '../utils/error_message_helper.dart';
 import 'ai_chat_service.dart';
 import 'http_client.dart';
 
@@ -33,19 +34,35 @@ class ApiService {
     }
   }
 
-  static String _extractErrorMessage(Map<String, dynamic> body, String fallback) {
+  static String _extractErrorMessage(
+    Map<String, dynamic> body,
+    String fallback, {
+    int? statusCode,
+  }) {
     final errors = body['errors'];
     if (errors is Map<String, dynamic> && errors.isNotEmpty) {
       final firstValue = errors.values.first;
       if (firstValue is List && firstValue.isNotEmpty) {
-        return firstValue.first.toString();
+        return ErrorMessageHelper.normalize(
+          firstValue.first.toString(),
+          statusCode: statusCode,
+          fallback: fallback,
+        );
       }
       if (firstValue != null) {
-        return firstValue.toString();
+        return ErrorMessageHelper.normalize(
+          firstValue.toString(),
+          statusCode: statusCode,
+          fallback: fallback,
+        );
       }
     }
     final msg = body['message']?.toString();
-    return (msg != null && msg.isNotEmpty) ? msg : fallback;
+    return ErrorMessageHelper.normalize(
+      msg,
+      statusCode: statusCode,
+      fallback: fallback,
+    );
   }
 
   // Auth
@@ -106,7 +123,8 @@ class ApiService {
           success: false,
           message: _extractErrorMessage(
             body,
-            'Terlalu banyak percobaan login. Silakan coba lagi nanti.',
+            'Terlalu banyak percobaan. Silakan coba lagi nanti.',
+            statusCode: response.statusCode,
           ),
           retryAfterSeconds: retryBody ?? retryHeader ?? 60,
           statusCode: response.statusCode,
@@ -118,14 +136,15 @@ class ApiService {
         message: _extractErrorMessage(
           body,
           'Username / Nomor HP atau Password salah.',
+          statusCode: response.statusCode,
         ),
         statusCode: response.statusCode,
       );
     } catch (e) {
       debugPrint('Error Login: $e');
-      return const LoginResult(
+      return LoginResult(
         success: false,
-        message: 'Gagal terhubung ke server.',
+        message: ErrorMessageHelper.fromException(e),
         statusCode: 500,
       );
     }

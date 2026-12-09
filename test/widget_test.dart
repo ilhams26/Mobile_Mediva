@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:mediva/main.dart';
 import 'package:mediva/screens/login_screen.dart';
+import 'package:mediva/utils/error_message_helper.dart';
+import 'package:mediva/widgets/captcha_widget.dart';
 import 'package:mediva/widgets/mediva_robot_2d.dart';
 
 void main() {
@@ -70,5 +72,43 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 650));
     expect(find.text('Mulai Sekarang'), findsOneWidget);
+  });
+
+  test('ErrorMessageHelper normalizes English exceptions to Indonesian', () {
+    expect(
+      ErrorMessageHelper.normalize('Too Many Attempts.', statusCode: 429),
+      'Terlalu banyak percobaan. Silakan coba lagi nanti.',
+    );
+    expect(
+      ErrorMessageHelper.normalize('Unauthenticated.', statusCode: 401),
+      'Sesi Anda telah berakhir. Silakan masuk kembali.',
+    );
+    expect(
+      ErrorMessageHelper.fromException(Exception('SocketException: Failed host lookup')),
+      'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+    );
+  });
+
+  testWidgets('CaptchaWidget converts lowercase input directly to uppercase', (
+    WidgetTester tester,
+  ) async {
+    final controller = CaptchaController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: CaptchaWidget(controller: controller),
+          ),
+        ),
+      ),
+    );
+
+    await tester.enterText(find.byType(TextField), 'ab3x9k');
+    await tester.pump();
+
+    expect(controller.inputController.text, 'AB3X9K');
   });
 }

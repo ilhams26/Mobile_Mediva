@@ -164,7 +164,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                 keyboardType: TextInputType.number,
                 maxLength: 6,
                 decoration: const InputDecoration(
-                  labelText: 'Kode OTP (6 Digit)',
+                  labelText: 'Kode OTP',
                   prefixIcon: Icon(Icons.message),
                 ),
               ),
