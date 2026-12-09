@@ -5,7 +5,8 @@ class ApiConfig {
   // VPS:   "https://kelompok9.my.id"
   // Lokal: "http://10.0.2.2:8000"
   // Ngrok: "https://deon-experimental-dalton.ngrok-free.dev"
-  static const String host = 'https://deon-experimental-dalton.ngrok-free.dev';
+  // static const String host = 'https://deon-experimental-dalton.ngrok-free.dev';
+  static const String host = 'https://premonarchial-unguerdoned-myrta.ngrok-free.dev';
 
   /// Base URL untuk semua endpoint REST API.
   static const String baseUrl = '$host/api';
