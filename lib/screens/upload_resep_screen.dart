@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/api_service.dart';
@@ -23,9 +23,9 @@ class UploadResepScreen extends StatefulWidget {
 
 class _UploadResepScreenState extends State<UploadResepScreen> {
   static const int _maxFileBytes = 2 * 1024 * 1024;
-  static const List<String> _allowedExtensions = ['.jpg', '.jpeg', '.png'];
 
-  File? _image;
+  Uint8List? _imageBytes;
+  String? _imageFilename;
   final _picker = ImagePicker();
   bool _isUploading = false;
 
@@ -34,6 +34,26 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), backgroundColor: color),
     );
+  }
+  String? _detectImageExtension(Uint8List bytes) {
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF) {
+      return 'jpg';
+    }
+    if (bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47 &&
+        bytes[4] == 0x0D &&
+        bytes[5] == 0x0A &&
+        bytes[6] == 0x1A &&
+        bytes[7] == 0x0A) {
+      return 'png';
+    }
+    return null;
   }
 
   Future<void> _pickImage(ImageSource source) async {
@@ -46,22 +66,26 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
       );
       if (pickedFile == null) return;
 
-      final lowerPath = pickedFile.path.toLowerCase();
-      final hasValidExt = _allowedExtensions.any(lowerPath.endsWith);
-      if (!hasValidExt) {
-        _showSnack('Format foto resep hanya boleh JPG, JPEG, atau PNG.', Colors.red);
-        return;
-      }
-
-      final file = File(pickedFile.path);
-      final fileSize = await file.length();
-      if (fileSize > _maxFileBytes) {
+      final bytes = await pickedFile.readAsBytes();
+      if (bytes.length > _maxFileBytes) {
         _showSnack('Ukuran foto resep maksimal 2 MB.', Colors.red);
         return;
       }
 
+      final ext = _detectImageExtension(bytes);
+      if (ext == null) {
+        _showSnack(
+          'Format foto resep hanya boleh JPG, JPEG, atau PNG.',
+          Colors.red,
+        );
+        return;
+      }
+
       if (!mounted) return;
-      setState(() => _image = file);
+      setState(() {
+        _imageBytes = bytes;
+        _imageFilename = 'resep_${DateTime.now().millisecondsSinceEpoch}.$ext';
+      });
     } catch (e) {
       debugPrint("Error ambil gambar: $e");
       _showSnack('Gagal memilih gambar resep.', Colors.red);
@@ -69,11 +93,12 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
   }
 
   Future<void> _handleUpload() async {
-    if (_image == null) return;
+    if (_imageBytes == null || _imageFilename == null) return;
     setState(() => _isUploading = true);
 
     final result = await ApiService.uploadPrescription(
-      filePath: _image!.path,
+      bytes: _imageBytes!,
+      filename: _imageFilename!,
       orderId: widget.orderId,
     );
 
@@ -141,7 +166,7 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
                   width: 2,
                 ),
               ),
-              child: _image == null
+              child: _imageBytes == null
                   ? Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -159,21 +184,23 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
                     )
                   : ClipRRect(
                       borderRadius: BorderRadius.circular(13),
-                      child: Image.file(_image!, fit: BoxFit.cover),
+                      child: Image.memory(_imageBytes!, fit: BoxFit.cover),
                     ),
             ),
             const SizedBox(height: 20),
 
             Row(
               children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _pickImage(ImageSource.camera),
-                    icon: const Icon(Icons.camera_alt),
-                    label: const Text("Kamera"),
+                if (!kIsWeb) ...[
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _pickImage(ImageSource.camera),
+                      icon: const Icon(Icons.camera_alt),
+                      label: const Text("Kamera"),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 15),
+                  const SizedBox(width: 15),
+                ],
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: () => _pickImage(ImageSource.gallery),
@@ -189,7 +216,7 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
               width: double.infinity,
               height: 50,
               child: ElevatedButton(
-                onPressed: (_image == null || _isUploading)
+                onPressed: (_imageBytes == null || _isUploading)
                     ? null
                     : _handleUpload,
                 child: _isUploading

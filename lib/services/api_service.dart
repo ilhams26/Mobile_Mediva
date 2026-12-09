@@ -876,18 +876,30 @@ class ApiService {
   // ── Prescription ──────────────────────────────────────────────────────
 
   /// Upload foto resep dokter (`POST /api/resep`, field multipart `foto_resep`).
+  /// Mendukung upload berbasis bytes (Android, iOS, & Flutter Web) maupun path file.
   /// Mengembalikan `ApiResult` dengan `data['id']` (`resep_id`) jika berhasil.
   static Future<ApiResult> uploadPrescription({
-    required String filePath,
+    List<int>? bytes,
+    String? filename,
+    String? filePath,
     int? orderId,
   }) async {
     try {
-      final response = await HttpClient.uploadFile(
-        '/resep',
-        fileField: 'foto_resep',
-        filePath: filePath,
-        fields: orderId != null ? {'order_id': orderId.toString()} : null,
-      );
+      final fields = orderId != null ? {'order_id': orderId.toString()} : null;
+      final response = (bytes != null && filename != null)
+          ? await HttpClient.uploadBytes(
+              '/resep',
+              fileField: 'foto_resep',
+              bytes: bytes,
+              filename: filename,
+              fields: fields,
+            )
+          : await HttpClient.uploadFile(
+              '/resep',
+              fileField: 'foto_resep',
+              filePath: filePath!,
+              fields: fields,
+            );
 
       final body = _decodeMap(response.body);
       final payload = body['data'] is Map<String, dynamic>
