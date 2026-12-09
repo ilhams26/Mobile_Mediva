@@ -8,27 +8,23 @@ class ApiConfig {
     defaultValue: 'https://deon-experimental-dalton.ngrok-free.dev',
   );
 
-  /// Base URL untuk semua endpoint REST API.
+  /// semua endpoint REST API.
   static const String baseUrl = '$host/api';
 
-  /// Base URL untuk mengakses file di Laravel storage.
+  ///  Laravel storage.
   static const String storageUrl = '$host/storage';
 
-  /// Key untuk menyimpan Laravel Sanctum Bearer Token di SharedPreferences.
+  /// Laravel Sanctum Bearer Token di SharedPreferences.
   static const String tokenKey = 'mediva_token';
 
-  /// Key untuk menyimpan data keranjang di SharedPreferences.
+  /// data keranjang di SharedPreferences.
   static const String cartKey = 'mediva_cart';
 
-  /// Header tambahan agar pemuatan gambar melewati interstitial ngrok-free.dev.
+  /// gambar obat.
   static const Map<String, String> imageHeaders = {
     'ngrok-skip-browser-warning': 'true',
   };
 
-  /// Menyelesaikan URL gambar obat dengan aman:
-  /// - Menangani path relatif dengan atau tanpa prefix `storage/`
-  /// - Mengganti origin localhost/127.0.0.1 ke host aktif jika perlu
-  /// - Meng-upgrade skema `http://` ke `https://` jika host aktif memakai HTTPS
   static String? resolveImageUrl(String? path) {
     if (path == null) return null;
     final trimmed = path.trim();
