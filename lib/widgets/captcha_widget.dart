@@ -97,7 +97,10 @@ class _CaptchaWidgetState extends State<CaptchaWidget> {
                 maxLength: CaptchaController.codeLength,
                 textCapitalization: TextCapitalization.characters,
                 textAlign: TextAlign.center,
-                inputFormatters: [FilteringTextInputFormatter.deny(RegExp(r'\s'))],
+                inputFormatters: [
+                  FilteringTextInputFormatter.deny(RegExp(r'\s')),
+                  _UpperCaseTextFormatter(),
+                ],
                 onChanged: (_) => widget.controller.clearError(),
                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, letterSpacing: 2),
                 decoration: InputDecoration(counterText: '', hintText: 'Kode', contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: border, width: hasErr ? 2 : 1.5))),
@@ -141,4 +144,19 @@ class _CaptchaPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CaptchaPainter old) => old.code != code || old.seed != seed;
+}
+
+/// Memaksa seluruh huruf yang diketik atau ditempel pada kolom CAPTCHA langsung menjadi HURUF BESAR.
+class _UpperCaseTextFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final upper = newValue.text.toUpperCase();
+    if (upper == newValue.text) {
+      return newValue;
+    }
+    return newValue.copyWith(text: upper);
+  }
 }

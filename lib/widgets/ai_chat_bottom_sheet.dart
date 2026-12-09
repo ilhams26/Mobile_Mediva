@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../services/ai_chat_service.dart';
+import 'mediva_robot_2d.dart';
 
 class AiChatBottomSheet extends StatefulWidget {
   const AiChatBottomSheet({super.key});
@@ -159,7 +160,16 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
                             ),
                           Row(
                             children: [
-                              const Text("🤖", style: TextStyle(fontSize: 24)),
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: colorScheme.primary,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                alignment: Alignment.center,
+                                child: const MedivaRobotAvatar(size: 34),
+                              ),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Column(

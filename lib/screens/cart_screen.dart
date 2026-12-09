@@ -11,7 +11,9 @@ import '../widgets/shimmer_skeleton.dart';
 import 'upload_resep_screen.dart';
 
 class CartScreen extends StatefulWidget {
-  const CartScreen({super.key});
+  const CartScreen({super.key, this.showBackButton = true});
+
+  final bool showBackButton;
 
   @override
   State<CartScreen> createState() => _CartScreenState();
@@ -291,6 +293,7 @@ class _CartScreenState extends State<CartScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: widget.showBackButton,
         title: const Text(
           "Keranjang Saya",
           style: TextStyle(fontWeight: FontWeight.bold),
