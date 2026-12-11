@@ -101,8 +101,9 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final maxBubbleWidth = MediaQuery.of(context).size.width * 0.78;
-    final topSafePadding =
-        _isFullScreen ? MediaQuery.of(context).padding.top : 0.0;
+    final topSafePadding = _isFullScreen
+        ? MediaQuery.of(context).padding.top
+        : 0.0;
     final sheetRadius = _isFullScreen
         ? BorderRadius.zero
         : const BorderRadius.vertical(top: Radius.circular(22));
@@ -184,8 +185,8 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
                                     ),
                                     Text(
                                       isSending
-                                          ? "Memproses jawaban (tetap berjalan jika dikecilkan)"
-                                          : "Asisten informasi obat • Siap membantu",
+                                          ? "Memproses jawaban"
+                                          : "Asisten informasi obat",
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
@@ -285,12 +286,14 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
                                   color: isUser
                                       ? colorScheme.primary
                                       : (isDark
-                                          ? Colors.grey.shade800
-                                          : Colors.grey.shade200),
+                                            ? Colors.grey.shade800
+                                            : Colors.grey.shade200),
                                   borderRadius: BorderRadius.only(
                                     topLeft: const Radius.circular(16),
                                     topRight: const Radius.circular(16),
-                                    bottomLeft: Radius.circular(isUser ? 16 : 4),
+                                    bottomLeft: Radius.circular(
+                                      isUser ? 16 : 4,
+                                    ),
                                     bottomRight: Radius.circular(
                                       isUser ? 4 : 16,
                                     ),
@@ -303,8 +306,8 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
                                     color: isUser
                                         ? Colors.white
                                         : (isDark
-                                            ? Colors.white
-                                            : Colors.black87),
+                                              ? Colors.white
+                                              : Colors.black87),
                                   ),
                                 ),
                               ),
@@ -408,8 +411,9 @@ class _AiChatBottomSheetState extends State<AiChatBottomSheet> {
                           ),
                           const SizedBox(width: 8),
                           CircleAvatar(
-                            backgroundColor:
-                                isSending ? Colors.grey : colorScheme.primary,
+                            backgroundColor: isSending
+                                ? Colors.grey
+                                : colorScheme.primary,
                             child: IconButton(
                               icon: const Icon(Icons.send, color: Colors.white),
                               onPressed: isSending ? null : () => _send(),

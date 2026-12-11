@@ -52,7 +52,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     with SingleTickerProviderStateMixin {
   static const List<_OnboardingSlideData> _slides = [
     _OnboardingSlideData(
-      badge: 'ASISTEN AI 24/7',
+      badge: 'ASISTEN AI',
       badgeIcon: Icons.auto_awesome_rounded,
       title: 'Tanya Obat Lebih Cepat Bersama Mediva AI',
       description:
@@ -68,9 +68,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       accentColor: Color(0xFF0288D1),
     ),
     _OnboardingSlideData(
-      badge: 'APOTEK MODERN',
+      badge: 'MEDIVA',
       badgeIcon: Icons.local_pharmacy_rounded,
-      title: 'Pesan Obat Asli & Pantau Status Real-Time',
+      title: 'Pesan Obat & Pantau Status Real-Time',
       description:
           'Belanja obat terjamin kualitasnya, bayar dengan mudah, dan pantau progres pesanan langsung dari genggaman.',
       accentColor: AppColors.success,

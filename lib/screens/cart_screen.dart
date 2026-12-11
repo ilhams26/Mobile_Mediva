@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/cart_item.dart';
@@ -22,6 +23,8 @@ class CartScreen extends StatefulWidget {
 class _CartScreenState extends State<CartScreen> {
   List<CartItem> cartItems = [];
   bool isLoading = true;
+  final Map<int, TextEditingController> _qtyControllers = {};
+  final Map<int, FocusNode> _qtyFocusNodes = {};
 
   @override
   void initState() {
@@ -29,8 +32,150 @@ class _CartScreenState extends State<CartScreen> {
     _loadCart();
   }
 
+  @override
+  void dispose() {
+    for (final controller in _qtyControllers.values) {
+      controller.dispose();
+    }
+    for (final node in _qtyFocusNodes.values) {
+      node.dispose();
+    }
+    super.dispose();
+  }
+
+  TextEditingController _controllerFor(CartItem item) {
+    final existing = _qtyControllers[item.id];
+    if (existing != null) {
+      return existing;
+    }
+    final controller = TextEditingController(text: '${item.qty}');
+    _qtyControllers[item.id] = controller;
+    return controller;
+  }
+
+  FocusNode _focusNodeFor(CartItem item) {
+    final existing = _qtyFocusNodes[item.id];
+    if (existing != null) {
+      return existing;
+    }
+    final node = FocusNode();
+    node.addListener(() {
+      if (!node.hasFocus && mounted) {
+        final matchIndex = cartItems.indexWhere((c) => c.id == item.id);
+        if (matchIndex != -1) {
+          _commitQtyInput(cartItems[matchIndex]);
+        }
+      }
+    });
+    _qtyFocusNodes[item.id] = node;
+    return node;
+  }
+
+  void _syncControllerText(CartItem item) {
+    final controller = _controllerFor(item);
+    final text = '${item.qty}';
+    if (controller.text != text) {
+      controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+    }
+  }
+
+  void _disposeItemControllers(int itemId) {
+    _qtyControllers.remove(itemId)?.dispose();
+    _qtyFocusNodes.remove(itemId)?.dispose();
+  }
+
+  void _showStockLimitWarning(int maxStock) {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          maxStock > 0
+              ? 'Jumlah melebihi stok tersedia (maksimal $maxStock unit).'
+              : 'Stok obat ini sedang habis.',
+        ),
+        backgroundColor: Colors.orange,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _handleQtyChanged(CartItem item, String rawValue) {
+    final trimmed = rawValue.trim();
+    if (trimmed.isEmpty) return;
+
+    final parsed = int.tryParse(trimmed);
+    if (parsed == null) return;
+
+    if (parsed <= 0) {
+      return;
+    }
+
+    if (item.stokTotal <= 0) {
+      item.qty = 1;
+      _syncControllerText(item);
+      _updateCartData();
+      _showStockLimitWarning(0);
+      return;
+    }
+
+    if (parsed > item.stokTotal) {
+      item.qty = item.stokTotal;
+      _syncControllerText(item);
+      _updateCartData();
+      _showStockLimitWarning(item.stokTotal);
+      return;
+    }
+
+    if (item.qty != parsed) {
+      item.qty = parsed;
+      _updateCartData();
+    }
+  }
+
+  void _commitQtyInput(CartItem item) {
+    final controller = _controllerFor(item);
+    final parsed = int.tryParse(controller.text.trim());
+
+    if (parsed == null || parsed < 1) {
+      item.qty = item.qty < 1 ? 1 : item.qty;
+      _syncControllerText(item);
+      _updateCartData();
+      return;
+    }
+
+    if (item.stokTotal > 0 && parsed > item.stokTotal) {
+      item.qty = item.stokTotal;
+      _syncControllerText(item);
+      _updateCartData();
+      _showStockLimitWarning(item.stokTotal);
+      return;
+    }
+
+    item.qty = parsed;
+    _syncControllerText(item);
+    _updateCartData();
+  }
+
   Future<void> _loadCart() async {
     final items = await CartService.getCart();
+    if (!mounted) return;
+    final activeIds = items.map((e) => e.id).toSet();
+    final staleIds =
+        _qtyControllers.keys.where((id) => !activeIds.contains(id)).toList();
+    for (final id in staleIds) {
+      _disposeItemControllers(id);
+    }
+    for (final item in items) {
+      if (item.stokTotal > 0 && item.qty > item.stokTotal) {
+        item.qty = item.stokTotal;
+      }
+      _syncControllerText(item);
+    }
     setState(() {
       cartItems = items;
       isLoading = false;
@@ -379,12 +524,27 @@ class _CartScreenState extends State<CartScreen> {
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  "Stok: ${item.stokTotal}",
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: Colors.grey.shade600,
+                                  ),
+                                ),
                               ],
                             ),
                           ),
                           Row(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
                               IconButton(
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 34,
+                                  minHeight: 34,
+                                ),
                                 icon: const Icon(
                                   Icons.remove_circle_outline,
                                   color: Colors.redAccent,
@@ -392,6 +552,7 @@ class _CartScreenState extends State<CartScreen> {
                                 onPressed: () async {
                                   if (item.qty > 1) {
                                     item.qty--;
+                                    _syncControllerText(item);
                                     _updateCartData();
                                   } else {
                                     final confirmed =
@@ -405,19 +566,67 @@ class _CartScreenState extends State<CartScreen> {
                                       icon: Icons.delete_outline_rounded,
                                     );
                                     if (!confirmed || !mounted) return;
+                                    final removedId = item.id;
                                     cartItems.removeAt(index);
+                                    _disposeItemControllers(removedId);
                                     _updateCartData();
                                   }
                                 },
                               ),
-                              Text(
-                                "${item.qty}",
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 16,
+                              SizedBox(
+                                width: 46,
+                                height: 34,
+                                child: TextField(
+                                  controller: _controllerFor(item),
+                                  focusNode: _focusNodeFor(item),
+                                  keyboardType: TextInputType.number,
+                                  textInputAction: TextInputAction.done,
+                                  textAlign: TextAlign.center,
+                                  inputFormatters: [
+                                    FilteringTextInputFormatter.digitsOnly,
+                                    LengthLimitingTextInputFormatter(4),
+                                  ],
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 14,
+                                  ),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    filled: true,
+                                    fillColor: colorScheme.surfaceContainerHighest
+                                        .withValues(alpha: 0.45),
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                      vertical: 7,
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                      borderSide: BorderSide(
+                                        color: colorScheme.outline
+                                            .withValues(alpha: 0.35),
+                                        width: 1.2,
+                                      ),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(8),
+                                      borderSide: BorderSide(
+                                        color: colorScheme.primary,
+                                        width: 1.8,
+                                      ),
+                                    ),
+                                  ),
+                                  onChanged: (val) =>
+                                      _handleQtyChanged(item, val),
+                                  onSubmitted: (_) => _commitQtyInput(item),
                                 ),
                               ),
                               IconButton(
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 34,
+                                  minHeight: 34,
+                                ),
                                 icon: Icon(
                                   Icons.add_circle_outline,
                                   color: colorScheme.primary,
@@ -425,20 +634,14 @@ class _CartScreenState extends State<CartScreen> {
                                 onPressed: () {
                                   if (item.qty < item.stokTotal) {
                                     item.qty++;
+                                    _syncControllerText(item);
                                     _updateCartData();
                                   } else {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          "Stok obat ini sudah habis / mencapai batas maksimal!",
-                                        ),
-                                        backgroundColor: Colors.orange,
-                                      ),
-                                    );
+                                    _showStockLimitWarning(item.stokTotal);
                                   }
                                 },
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 4),
                               Icon(
                                 item.selected
                                     ? Icons.check_circle
@@ -446,7 +649,7 @@ class _CartScreenState extends State<CartScreen> {
                                 color: item.selected
                                     ? colorScheme.primary
                                     : Colors.grey.shade400,
-                                size: 28,
+                                size: 26,
                               ),
                             ],
                           ),
@@ -495,8 +698,20 @@ class _CartScreenState extends State<CartScreen> {
                 onPressed: !hasSelectedItems
                     ? null
                     : () async {
+                        FocusScope.of(context).unfocus();
+                        for (final item in cartItems) {
+                          _commitQtyInput(item);
+                        }
                         final selectedItems =
                             cartItems.where((i) => i.selected).toList();
+                        final invalidStock = selectedItems.where(
+                          (i) => i.stokTotal <= 0 || i.qty > i.stokTotal,
+                        );
+                        if (invalidStock.isNotEmpty) {
+                          final first = invalidStock.first;
+                          _showStockLimitWarning(first.stokTotal);
+                          return;
+                        }
                         await _openCheckoutSheet(selectedItems);
                       },
                 style: ElevatedButton.styleFrom(

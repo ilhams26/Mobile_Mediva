@@ -3,8 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:mediva/main.dart';
+import 'package:mediva/models/cart_item.dart';
+import 'package:mediva/screens/cart_screen.dart';
 import 'package:mediva/screens/login_screen.dart';
 import 'package:mediva/screens/main_screen.dart';
+import 'package:mediva/services/cart_service.dart';
 import 'package:mediva/utils/error_message_helper.dart';
 import 'package:mediva/widgets/captcha_widget.dart';
 import 'package:mediva/widgets/mediva_robot_2d.dart';
@@ -22,9 +25,9 @@ void main() {
       await tester.pumpWidget(const MyApp(initialShowOnboarding: true));
       await tester.pump(const Duration(milliseconds: 100));
 
-      // Slide 1 tampil beserta Robot Mediva 2D & tombol Lewati / Lanjut
+      // Slide 1 
       expect(find.byType(MedivaRobot2D), findsOneWidget);
-      expect(find.text('ASISTEN AI 24/7'), findsOneWidget);
+      expect(find.text('ASISTEN AI'), findsOneWidget);
       expect(find.text('Lewati'), findsOneWidget);
       expect(find.text('Lanjut'), findsOneWidget);
 
@@ -139,6 +142,47 @@ void main() {
         matching: find.byIcon(Icons.shopping_cart_outlined),
       ),
       findsNothing,
+    );
+  });
+
+  testWidgets('CartScreen allows direct qty input and validates against available stock', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await CartService.saveCart([
+      CartItem(
+        id: 1,
+        nama: 'Antasida Doen Tablet Kunyah',
+        harga: 9000,
+        jenis: 'bebas',
+        qty: 3,
+        stokTotal: 10,
+        selected: true,
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      const MaterialApp(home: CartScreen(showBackButton: false)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Rp 27.000'), findsOneWidget);
+    expect(find.text('Stok: 10'), findsOneWidget);
+
+    // Input langsung qty valid (5) -> total langsung update jadi Rp 45.000
+    await tester.enterText(find.byType(TextField), '5');
+    await tester.pump();
+    expect(find.text('Rp 45.000'), findsOneWidget);
+    expect(CartService.cartCountNotifier.value, 5);
+
+    // Input melebihi stok (99 > 10) -> dibatasi otomatis ke 10 & muncul peringatan
+    await tester.enterText(find.byType(TextField), '99');
+    await tester.pump();
+    expect(find.text('Rp 90.000'), findsOneWidget);
+    expect(CartService.cartCountNotifier.value, 10);
+    expect(
+      find.text('Jumlah melebihi stok tersedia (maksimal 10 unit).'),
+      findsOneWidget,
     );
   });
 }
