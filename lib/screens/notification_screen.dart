@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/notification_item.dart';
@@ -85,14 +85,14 @@ class _NotificationScreenState extends State<NotificationScreen> {
                         elevation: notif.isRead ? 0 : 2,
                         color: notif.isRead
                             ? colorScheme.surface
-                            : colorScheme.primary.withOpacity(0.05),
+                            : colorScheme.primary.withValues(alpha: 0.05),
                         margin: const EdgeInsets.only(bottom: 10),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                           side: BorderSide(
                             color: notif.isRead
                                 ? Colors.transparent
-                                : colorScheme.primary.withOpacity(0.5),
+                                : colorScheme.primary.withValues(alpha: 0.5),
                           ),
                         ),
                         child: ListTile(
@@ -103,7 +103,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                           leading: CircleAvatar(
                             backgroundColor: notif.isRead
                                 ? Colors.grey.shade300
-                                : colorScheme.primary.withOpacity(0.2),
+                                : colorScheme.primary.withValues(alpha: 0.2),
                             child: Icon(
                               Icons.notifications,
                               color: notif.isRead

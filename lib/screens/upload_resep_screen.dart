@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/api_service.dart';
 
@@ -137,7 +137,7 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
                 color: colorScheme.surface,
                 borderRadius: BorderRadius.circular(15),
                 border: Border.all(
-                  color: colorScheme.outline.withOpacity(0.5),
+                  color: colorScheme.outline.withValues(alpha: 0.5),
                   width: 2,
                 ),
               ),
@@ -148,7 +148,7 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
                         Icon(
                           Icons.camera_alt_outlined,
                           size: 80,
-                          color: colorScheme.primary.withOpacity(0.5),
+                          color: colorScheme.primary.withValues(alpha: 0.5),
                         ),
                         const SizedBox(height: 10),
                         const Text(

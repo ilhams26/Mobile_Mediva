@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../services/api_service.dart';
 import 'main_screen.dart';
 
@@ -131,7 +131,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               border: Border.all(color: colorScheme.primary, width: 2),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(isDark ? 0.3 : 0.05),
+                  color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.05),
                   blurRadius: 15,
                   offset: const Offset(0, 4),
                 ),
@@ -265,7 +265,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     "Masukkan 6 digit kode OTP yang dikirim ke $_registeredPhone",
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      color: colorScheme.onSurface.withOpacity(0.7),
+                      color: colorScheme.onSurface.withValues(alpha: 0.7),
                       fontSize: 13,
                     ),
                   ),
@@ -333,7 +333,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     Text(
                       "Sudah punya akun?",
                       style: TextStyle(
-                        color: colorScheme.onSurface.withOpacity(0.6),
+                        color: colorScheme.onSurface.withValues(alpha: 0.6),
                         fontSize: 13,
                       ),
                     ),

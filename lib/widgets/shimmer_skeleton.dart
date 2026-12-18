@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Efek kilau (shimmer) ringan tanpa dependensi eksternal, adaptif terhadap tema terang & gelap.
 class ShimmerEffect extends StatefulWidget {

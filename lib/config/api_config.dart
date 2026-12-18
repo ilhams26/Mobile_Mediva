@@ -5,8 +5,12 @@ class ApiConfig {
   // flutter run --dart-define=API_HOST=https://kelompok9.my.id
   static const String host = String.fromEnvironment(
     'API_HOST',
-    defaultValue: 'https://deon-experimental-dalton.ngrok-free.dev',
+    defaultValue: 'https://premonarchial-unguerdoned-myrta.ngrok-free.dev',
   );
+  // static const String host = String.fromEnvironment(
+  //   'API_HOST',
+  //   defaultValue: 'https://deon-experimental-dalton.ngrok-free.dev',
+  // );
 
   /// Base URL untuk semua endpoint REST API.
   static const String baseUrl = '$host/api';

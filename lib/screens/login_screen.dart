@@ -1,7 +1,8 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import '../services/api_service.dart';
 import '../models/login_result.dart';
+import '../widgets/captcha_widget.dart';
 import 'main_screen.dart';
 import 'register_screen.dart';
 import 'forgot_password_screen.dart';
@@ -16,6 +17,7 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _phoneController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final CaptchaController _captchaController = CaptchaController();
 
   bool _isLoading = false;
   bool _obscurePassword = true;
@@ -69,6 +71,11 @@ class _LoginScreenState extends State<LoginScreen> {
       return _showError("Password tidak boleh kosong.");
     }
 
+    final captchaError = _captchaController.validate();
+    if (captchaError != null) {
+      return _showError(captchaError);
+    }
+
     setState(() {
       _isLoading = true;
       _securityMessage = null;
@@ -89,11 +96,14 @@ class _LoginScreenState extends State<LoginScreen> {
       } else if (result.statusCode == 429) {
         int seconds = result.retryAfterSeconds ?? 60;
         _startCooldown(seconds, result.message);
+        _captchaController.refresh();
         _showError(result.message);
       } else {
+        _captchaController.refresh();
         _showError(result.message);
       }
     } catch (e) {
+      _captchaController.refresh();
       _showError("Error: Gagal terhubung ke API.");
     } finally {
       if (mounted) {
@@ -119,6 +129,7 @@ class _LoginScreenState extends State<LoginScreen> {
     _cooldownTimer?.cancel();
     _phoneController.dispose();
     _passwordController.dispose();
+    _captchaController.dispose();
     super.dispose();
   }
 
@@ -132,7 +143,7 @@ class _LoginScreenState extends State<LoginScreen> {
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: Colors.red.withOpacity(0.10),
+        color: Colors.red.withValues(alpha: 0.10),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: Colors.redAccent),
       ),
@@ -205,7 +216,7 @@ class _LoginScreenState extends State<LoginScreen> {
               border: Border.all(color: colorScheme.primary, width: 2),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(isDark ? 0.3 : 0.05),
+                  color: Colors.black.withValues(alpha: isDark ? 0.3 : 0.05),
                   blurRadius: 15,
                   offset: const Offset(0, 4),
                 ),
@@ -274,6 +285,12 @@ class _LoginScreenState extends State<LoginScreen> {
 
                 _buildSecurityWarning(),
 
+                const SizedBox(height: 15),
+                CaptchaWidget(
+                  controller: _captchaController,
+                  enabled: _cooldownSeconds == 0 && !_isLoading,
+                ),
+
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
@@ -314,7 +331,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     Text(
                       "Belum punya akun?",
                       style: TextStyle(
-                        color: colorScheme.onSurface.withOpacity(0.6),
+                        color: colorScheme.onSurface.withValues(alpha: 0.6),
                         fontSize: 13,
                       ),
                     ),
