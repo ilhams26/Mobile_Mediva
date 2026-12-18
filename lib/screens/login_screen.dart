@@ -104,7 +104,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } catch (e) {
       _captchaController.refresh();
-      _showError("Error: Gagal terhubung ke API.");
+      _showError("Gagal terhubung ke server. Periksa koneksi internet Anda.");
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);

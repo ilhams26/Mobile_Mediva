@@ -262,7 +262,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   ),
                 ] else ...[
                   Text(
-                    "Masukkan 6 digit kode OTP yang dikirim ke $_registeredPhone",
+                    "Masukkan kode OTP yang dikirim ke $_registeredPhone",
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: colorScheme.onSurface.withValues(alpha: 0.7),
@@ -276,7 +276,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     keyboardType: TextInputType.number,
                     maxLength: 6,
                     decoration: InputDecoration(
-                      labelText: 'Kode OTP (6 Digit)',
+                      labelText: 'Kode OTP',
                       prefixIcon: Icon(
                         Icons.verified_user_outlined,
                         color: colorScheme.primary,

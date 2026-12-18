@@ -10,8 +10,8 @@ import '../services/api_service.dart';
 import '../services/cart_service.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/ai_chat_bottom_sheet.dart';
+import '../widgets/mediva_robot_2d.dart';
 import '../widgets/shimmer_skeleton.dart';
-import 'cart_screen.dart';
 import 'notification_screen.dart';
 import 'obat_detail_screen.dart';
 
@@ -180,13 +180,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
             ],
           ),
-          IconButton(
-            icon: const Icon(Icons.shopping_cart_outlined),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (context) => const CartScreen()),
-            ).then((_) => _fetchData()),
-          ),
+          const SizedBox(width: 4),
         ],
       ),
       body: RefreshIndicator(
@@ -640,16 +634,21 @@ class _HomeScreenState extends State<HomeScreen> {
           final chatService = AiChatService.instance;
           return FloatingActionButton(
             onPressed: _showChatSheet,
+            tooltip: 'Mediva AI Assistant',
             backgroundColor: colorScheme.primary,
+            elevation: 4,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
             child: Stack(
               alignment: Alignment.center,
               clipBehavior: Clip.none,
               children: [
-                const Text("🤖", style: TextStyle(fontSize: 24)),
+                const MedivaRobotAvatar(size: 40),
                 if (chatService.isSending)
                   const SizedBox(
-                    width: 44,
-                    height: 44,
+                    width: 46,
+                    height: 46,
                     child: CircularProgressIndicator(
                       strokeWidth: 2.5,
                       color: Colors.white,

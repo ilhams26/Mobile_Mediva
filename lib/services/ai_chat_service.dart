@@ -15,7 +15,7 @@ class AiChatService extends ChangeNotifier {
   static const Map<String, String> _initialGreeting = {
     'sender': 'ai',
     'message':
-        'Halo! Saya Mediva AI 🤖. Ada keluhan penyakit atau ingin mencari obat apa hari ini?',
+        'Halo! Saya Mediva AI. Ada keluhan penyakit atau ingin mencari obat apa hari ini?',
   };
 
   final List<Map<String, String>> _messages = [
