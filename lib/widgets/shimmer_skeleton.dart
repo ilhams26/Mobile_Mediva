@@ -558,3 +558,90 @@ class DropdownFieldSkeleton extends StatelessWidget {
     );
   }
 }
+
+/// Overlay kilau shimmer diagonal halus untuk mempercantik kartu Katalog Obat
+/// tanpa menutupi teks atau tombol interaktif, serta menghormati reduced-motion.
+class CatalogCardShimmerOverlay extends StatefulWidget {
+  const CatalogCardShimmerOverlay({
+    super.key,
+    required this.child,
+    this.phaseOffset = 0.0,
+    this.duration = const Duration(milliseconds: 3400),
+  });
+
+  final Widget child;
+  final double phaseOffset;
+  final Duration duration;
+
+  @override
+  State<CatalogCardShimmerOverlay> createState() =>
+      _CatalogCardShimmerOverlayState();
+}
+
+class _CatalogCardShimmerOverlayState extends State<CatalogCardShimmerOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this, duration: widget.duration)
+      ..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return widget.child;
+    }
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sheenColor = isDark
+        ? const Color(0xFF90CAF9).withValues(alpha: 0.14)
+        : Colors.white.withValues(alpha: 0.42);
+
+    return Stack(
+      children: [
+        widget.child,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) {
+                // Fase berstagger antar kartu; kilau menyapu 45% siklus lalu jeda tenang
+                final double t =
+                    (_controller.value + widget.phaseOffset) % 1.0;
+                if (t > 0.46) {
+                  return const SizedBox.shrink();
+                }
+                final double progress = t / 0.46;
+                final double slide = -1.6 + progress * 3.2;
+
+                return DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment(slide - 0.55, -1.0),
+                      end: Alignment(slide + 0.55, 1.0),
+                      colors: [
+                        Colors.transparent,
+                        sheenColor,
+                        Colors.transparent,
+                      ],
+                      stops: const [0.15, 0.5, 0.85],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
