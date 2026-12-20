@@ -45,14 +45,16 @@ class MidtransPaymentScreen extends StatefulWidget {
     final apiHostUri = Uri.tryParse((configuredHost ?? ApiConfig.host).trim());
     final apiHost = apiHostUri?.host.toLowerCase() ?? '';
 
-    final isMedivaPaymentPath = path == '/payment/finish' ||
+    final isMedivaPaymentPath =
+        path == '/payment/finish' ||
         path.startsWith('/payment/finish/') ||
         path == '/payment/error' ||
         path.startsWith('/payment/error/') ||
         path == '/payment/unfinish' ||
         path.startsWith('/payment/unfinish/');
 
-    final isKnownAppHost = (apiHost.isNotEmpty && host == apiHost) ||
+    final isKnownAppHost =
+        (apiHost.isNotEmpty && host == apiHost) ||
         host == 'mediva.my.id' ||
         host.endsWith('.mediva.my.id') ||
         host == 'kelompok9.my.id' ||
@@ -63,21 +65,23 @@ class MidtransPaymentScreen extends StatefulWidget {
         host == '10.0.2.2' ||
         host == '103.174.237.194';
 
-    final hasMidtransQuery = uri.queryParameters.containsKey('order_id') ||
+    final hasMidtransQuery =
+        uri.queryParameters.containsKey('order_id') ||
         uri.queryParameters.containsKey('transaction_status') ||
         uri.queryParameters.containsKey('status_code');
 
     final isDefaultSandboxFallback =
         (host == 'example.com' || host == 'www.example.com') &&
-            hasMidtransQuery;
+        hasMidtransQuery;
 
     if (!isMedivaPaymentPath && !isKnownAppHost && !isDefaultSandboxFallback) {
       return null;
     }
 
-    final txStatus =
-        (uri.queryParameters['transaction_status'] ?? '').toLowerCase();
-    final isFailedOrCancelled = path == '/payment/error' ||
+    final txStatus = (uri.queryParameters['transaction_status'] ?? '')
+        .toLowerCase();
+    final isFailedOrCancelled =
+        path == '/payment/error' ||
         path.startsWith('/payment/error/') ||
         txStatus == 'cancel' ||
         txStatus == 'deny' ||
@@ -100,7 +104,9 @@ class _MidtransPaymentScreenState extends State<MidtransPaymentScreen> {
   bool _hasCompleted = false;
 
   bool _tryHandleCallbackUrl(String url) {
-    final callbackResult = MidtransPaymentScreen.parsePaymentCallbackResult(url);
+    final callbackResult = MidtransPaymentScreen.parsePaymentCallbackResult(
+      url,
+    );
     if (callbackResult == null) {
       return false;
     }
@@ -117,10 +123,11 @@ class _MidtransPaymentScreenState extends State<MidtransPaymentScreen> {
 
     _midtransUrl =
         (widget.redirectUrl != null && widget.redirectUrl!.isNotEmpty)
-            ? widget.redirectUrl!
-            : 'https://app.sandbox.midtrans.com/snap/v4/redirection/${widget.snapToken}';
+        ? widget.redirectUrl!
+        : 'https://app.sandbox.midtrans.com/snap/v4/redirection/${widget.snapToken}';
 
-    _useEmbeddedWebView = !kIsWeb &&
+    _useEmbeddedWebView =
+        !kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS);
 
@@ -219,7 +226,7 @@ class _MidtransPaymentScreenState extends State<MidtransPaymentScreen> {
                       ),
                       const SizedBox(height: 16),
                       const Text(
-                        'Lanjutkan Pembayaran Online',
+                        'Lanjutkan Pembayaran',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 18,
@@ -229,8 +236,8 @@ class _MidtransPaymentScreenState extends State<MidtransPaymentScreen> {
                       const SizedBox(height: 8),
                       Text(
                         _popupOpened
-                            ? 'Halaman pembayaran telah dibuka di tab baru. Selesaikan pembayaran Anda dalam 15 menit, lalu kembali ke sini untuk cek status.'
-                            : 'Tekan tombol di bawah untuk membuka halaman pembayaran online di tab baru.',
+                            ? 'Halaman pembayaran telah dibuka di tab baru. Selesaikan pembayaran dalam 15 menit.'
+                            : 'Tekan tombol di bawah untuk membuka halaman pembayaran di tab baru.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 13,
@@ -243,7 +250,7 @@ class _MidtransPaymentScreenState extends State<MidtransPaymentScreen> {
                         child: ElevatedButton.icon(
                           onPressed: _openInBrowser,
                           icon: const Icon(Icons.payment_rounded),
-                          label: const Text('Buka Halaman Pembayaran'),
+                          label: const Text('Lakukan Pembayaran'),
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -252,7 +259,7 @@ class _MidtransPaymentScreenState extends State<MidtransPaymentScreen> {
                         child: OutlinedButton.icon(
                           onPressed: () => Navigator.pop(context, true),
                           icon: const Icon(Icons.check_circle_outline_rounded),
-                          label: const Text('Saya Sudah Bayar / Cek Status'),
+                          label: const Text('Cek Status Pembayaran'),
                         ),
                       ),
                       const SizedBox(height: 8),

@@ -2,7 +2,10 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../config/app_theme.dart';
 import '../main.dart';
+import '../models/order.dart';
+import '../models/resep_item.dart';
 import '../models/user_profile.dart';
 import '../services/api_service.dart';
 import '../utils/confirm_dialog.dart';
@@ -13,7 +16,9 @@ import 'edit_profile_screen.dart';
 import 'login_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+  const ProfileScreen({super.key, this.onOpenOrders});
+
+  final VoidCallback? onOpenOrders;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -21,6 +26,8 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   UserProfile? userData;
+  int _activeOrdersCount = 0;
+  int _validatedResepsCount = 0;
   bool isLoading = true;
   bool _isUploadingAvatar = false;
   Uint8List? _previewAvatarBytes;
@@ -35,10 +42,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (showSkeleton) {
       setState(() => isLoading = true);
     }
-    final data = await ApiService.getProfile();
+
+    final results = await Future.wait<dynamic>([
+      ApiService.getProfile().catchError((_) => null),
+      ApiService.getOrders().catchError((_) => <Order>[]),
+      ApiService.getReseps().catchError((_) => <ResepItem>[]),
+    ]);
+
     if (!mounted) return;
+    final profile = results[0] as UserProfile?;
+    final orders = results[1] as List<Order>;
+    final reseps = results[2] as List<ResepItem>;
+
     setState(() {
-      userData = data;
+      userData = profile;
+      _activeOrdersCount = orders.where((o) => o.isActive).length;
+      _validatedResepsCount = reseps.where((r) => r.isApproved).length;
       _previewAvatarBytes = null;
       isLoading = false;
     });
@@ -140,30 +159,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ],
         ),
-        content: Column(
+        content: const Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               "Aplikasi Apotek Digital berbasis Mobile untuk memudahkan transaksi kesehatan Anda.",
               style: TextStyle(fontStyle: FontStyle.italic),
             ),
-            const SizedBox(height: 20),
-            const Text(
+            SizedBox(height: 20),
+            Text(
               "Dikembangkan Oleh:",
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
-            const SizedBox(height: 5),
-            const Text("1. M. Ilham Ghazali Simarmata"),
-            const Text("2. Tsaabita Parisya Mauladi Aziz"),
-            const Text("3. Ai Siti Nur Paojiah"),
-            const SizedBox(height: 15),
-            const Text(
+            SizedBox(height: 5),
+            Text("1. M. Ilham Ghazali Simarmata"),
+            Text("2. Tsaabita Parisya Mauladi Aziz"),
+            Text("3. Ai Siti Nur Paojiah"),
+            SizedBox(height: 15),
+            Text(
               "Mitra Resmi:",
               style: TextStyle(fontWeight: FontWeight.bold),
             ),
-            const SizedBox(height: 5),
-            const Text("Apotek Mediva"),
+            SizedBox(height: 5),
+            Text("Apotek Mediva"),
           ],
         ),
         actions: [
@@ -182,6 +201,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
       appBar: AppBar(
@@ -196,43 +216,113 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onRefresh: _loadProfile,
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.only(bottom: 24),
                 child: Column(
                   children: [
+                    // Header Gradien Biru Mediva + Ringkasan Pesanan Aktif & Resep Tervalidasi
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(24),
-                      color: colorScheme.surface,
+                      margin: const EdgeInsets.all(16),
+                      padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(22),
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: isDark
+                              ? const [
+                                  Color(0xFF0D254C),
+                                  Color(0xFF153B75),
+                                ]
+                              : const [
+                                  AppColors.primary,
+                                  AppColors.primaryLight,
+                                  Color(0xFF29B6F6),
+                                ],
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.primary.withValues(
+                              alpha: isDark ? 0.35 : 0.24,
+                            ),
+                            blurRadius: 18,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
                       child: Column(
                         children: [
-                          UserAvatarWidget(
-                            avatarUrl: userData?.avatarUrl,
-                            previewBytes: _previewAvatarBytes,
-                            radius: 50,
-                            showEditBadge: true,
-                            isUploading: _isUploadingAvatar,
-                            onTap: _handleAvatarAction,
+                          Container(
+                            padding: const EdgeInsets.all(3),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.85),
+                                width: 2.5,
+                              ),
+                            ),
+                            child: UserAvatarWidget(
+                              avatarUrl: userData?.avatarUrl,
+                              previewBytes: _previewAvatarBytes,
+                              radius: 44,
+                              showEditBadge: true,
+                              isUploading: _isUploadingAvatar,
+                              onTap: _handleAvatarAction,
+                            ),
                           ),
-                          const SizedBox(height: 15),
+                          const SizedBox(height: 14),
                           Text(
                             userData?.username ?? "User",
                             style: const TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold,
+                              fontSize: 21,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
                             ),
                           ),
-                          const SizedBox(height: 5),
+                          const SizedBox(height: 4),
                           Text(
                             "+62 ${userData?.formattedPhone ?? ''}",
-                            style: const TextStyle(color: Colors.grey),
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: Colors.white.withValues(alpha: 0.86),
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _ProfileStatGlassCard(
+                                  icon: Icons.local_shipping_outlined,
+                                  value: '$_activeOrdersCount',
+                                  label: 'Pesanan Aktif',
+                                  onTap: widget.onOpenOrders,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: _ProfileStatGlassCard(
+                                  icon: Icons.verified_user_outlined,
+                                  value: '$_validatedResepsCount',
+                                  label: 'Resep Tervalidasi',
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
 
-                    // --- BAGIAN AKUN: EDIT PROFIL & KEAMANAN AKUN (TERPISAH) ---
+                    // --- BAGIAN AKUN: EDIT PROFIL & KEAMANAN AKUN ---
                     Container(
-                      color: colorScheme.surface,
+                      margin: const EdgeInsets.symmetric(horizontal: 16),
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        color: colorScheme.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: colorScheme.outline.withValues(alpha: 0.14),
+                        ),
+                      ),
                       child: Column(
                         children: [
                           ListTile(
@@ -295,7 +385,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
                     // --- BAGIAN PREFERENSI & LAINNYA ---
                     Container(
-                      color: colorScheme.surface,
+                      margin: const EdgeInsets.symmetric(horizontal: 16),
+                      clipBehavior: Clip.antiAlias,
+                      decoration: BoxDecoration(
+                        color: colorScheme.surface,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: colorScheme.outline.withValues(alpha: 0.14),
+                        ),
+                      ),
                       child: Column(
                         children: [
                           ListTile(
@@ -363,11 +461,89 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 24),
                   ],
                 ),
               ),
             ),
+    );
+  }
+}
+
+class _ProfileStatGlassCard extends StatelessWidget {
+  const _ProfileStatGlassCard({
+    required this.icon,
+    required this.value,
+    required this.label,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String value;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.25),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.2),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 18, color: Colors.white),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    height: 1.1,
+                  ),
+                ),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Colors.white.withValues(alpha: 0.88),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (onTap == null) return content;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: content,
+      ),
     );
   }
 }

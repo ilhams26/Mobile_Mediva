@@ -11,6 +11,7 @@ class ResepItem {
   final String? orderCode;
   final String? orderStatus;
   final bool isUsed;
+  final String? catatan;
   final String? validatedAt;
   final String? createdAt;
 
@@ -24,6 +25,7 @@ class ResepItem {
     this.orderCode,
     this.orderStatus,
     this.isUsed = false,
+    this.catatan,
     this.validatedAt,
     this.createdAt,
   });
@@ -83,6 +85,9 @@ class ResepItem {
       isUsed: json['is_used'] == true ||
           json['is_used'] == 1 ||
           (parsedOrderId != null && parsedOrderStatus != 'dibatalkan'),
+      catatan: json['catatan']?.toString() ??
+          json['alasan_penolakan']?.toString() ??
+          json['keterangan']?.toString(),
       validatedAt: json['validated_at']?.toString(),
       createdAt: json['created_at']?.toString(),
     );
