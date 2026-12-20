@@ -27,7 +27,8 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with SingleTickerProviderStateMixin {
   List<Medicine> medicines = [];
   List<Medicine> recommendations = [];
   List<MedicineCategory> categories = [];
@@ -45,6 +46,10 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isSearchHovered = false;
   bool _isSearchFocused = false;
   Timer? _searchDebounce;
+
+  /// Satu AnimationController bersama (tiap 3 detik) untuk seluruh kartu katalog
+  /// agar jauh lebih ringan di Chrome & perangkat mobile.
+  late final AnimationController _catalogShimmerController;
 
   String _timeGreeting() {
     final hour = DateTime.now().hour;
@@ -68,6 +73,10 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _catalogShimmerController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 3),
+    )..repeat();
     _searchFocusNode.addListener(_onSearchFocusChanged);
     _fetchData();
   }
@@ -81,6 +90,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _catalogShimmerController.dispose();
     _searchDebounce?.cancel();
     _searchFocusNode.removeListener(_onSearchFocusChanged);
     _searchFocusNode.dispose();
@@ -285,46 +295,41 @@ class _HomeScreenState extends State<HomeScreen> {
         onRefresh: _fetchData,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 92),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. HERO HEADER CARD + INTEGRATED SEARCH BAR
-              _buildHeroHeader(colorScheme, isDark),
+              // 1. SAPAAN RINGKAS SATU BARIS
+              _isInitialLoading && !_hasLoadedProfile
+                  ? const HomeGreetingSkeleton()
+                  : Text(
+                      '${_timeGreeting()} $namaUser',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+              const SizedBox(height: 14),
+
+              // 2. PENCARIAN OBAT
+              _buildSearchBar(colorScheme, isDark),
 
               const SizedBox(height: 22),
 
-              // 2. REKOMENDASI UNTUKMU (AUTO-SCROLL KIRI -> KANAN)
-              _buildSectionHeader(
-                icon: Icons.auto_awesome_rounded,
-                title: 'Rekomendasi Untukmu',
-                trailing: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colorScheme.primary.withValues(
-                      alpha: isDark ? 0.20 : 0.10,
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    'Pilihan Mediva',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: isDark
-                          ? const Color(0xFF90CAF9)
-                          : AppColors.primary,
-                    ),
-                  ),
+              // 3. REKOMENDASI UNTUKMU (BERGESER TIAP 3 DETIK)
+              const Text(
+                'Rekomendasi Untukmu',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
                 ),
-                colorScheme: colorScheme,
               ),
               const SizedBox(height: 12),
               SizedBox(
-                height: 196,
+                height: 186,
                 child: Builder(
                   builder: (context) {
                     if (_isInitialLoading) {
@@ -348,11 +353,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
               const SizedBox(height: 22),
 
-              // 3. KATEGORI PILLS
-              _buildSectionHeader(
-                icon: Icons.category_rounded,
-                title: 'Kategori',
-                colorScheme: colorScheme,
+              // 4. KATEGORI (TANPA IKON KIRI, BISA DI-SCROLL / DRAG MOUSE & SENTUH)
+              const Text(
+                'Kategori',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: 10),
               SizedBox(
@@ -361,6 +368,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     ? const HomeCategorySkeleton()
                     : ListView(
                         scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(
+                          parent: AlwaysScrollableScrollPhysics(),
+                        ),
                         padding: const EdgeInsets.symmetric(vertical: 2),
                         children: [
                           _buildCategoryChip(
@@ -383,21 +393,27 @@ class _HomeScreenState extends State<HomeScreen> {
 
               const SizedBox(height: 22),
 
-              // 4. KATALOG OBAT DENGAN EFEK SHIMMER
-              _buildSectionHeader(
-                icon: Icons.local_pharmacy_rounded,
-                title: 'Katalog Obat',
-                trailing: !_isCatalogLoading
-                    ? Text(
-                        '${medicines.length} produk',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: colorScheme.onSurface.withValues(alpha: 0.58),
-                        ),
-                      )
-                    : null,
-                colorScheme: colorScheme,
+              // 5. KATALOG OBAT DENGAN SHIMMER RINGAN TIAP 3 DETIK & BADGE K
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Katalog Obat',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  if (!_isCatalogLoading)
+                    Text(
+                      '${medicines.length} produk',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: colorScheme.onSurface.withValues(alpha: 0.58),
+                      ),
+                    ),
+                ],
               ),
               const SizedBox(height: 12),
               _isCatalogLoading
@@ -411,7 +427,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           decoration: BoxDecoration(
                             color: colorScheme.surface,
-                            borderRadius: BorderRadius.circular(18),
+                            borderRadius: BorderRadius.circular(16),
                             border: Border.all(
                               color: colorScheme.outline.withValues(alpha: 0.16),
                             ),
@@ -458,7 +474,6 @@ class _HomeScreenState extends State<HomeScreen> {
                           itemBuilder: (context, index) {
                             return _buildCatalogCard(
                               obat: medicines[index],
-                              index: index,
                               colorScheme: colorScheme,
                               isDark: isDark,
                             );
@@ -516,231 +531,83 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildHeroHeader(ColorScheme colorScheme, bool isDark) {
+  Widget _buildSearchBar(ColorScheme colorScheme, bool isDark) {
     final isTyping = _searchController.text.isNotEmpty;
     final isSearchActive = _isSearchHovered || _isSearchFocused || isTyping;
+    final searchFillColor = isSearchActive
+        ? (isDark ? const Color(0xFF283241) : Colors.white)
+        : (isDark ? const Color(0xFF1F242C) : const Color(0xFFF8FBFF));
+    final borderColor = colorScheme.primary;
 
-    return Container(
-      width: double.infinity,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isDark
-              ? const [
-                  Color(0xFF0D254C),
-                  Color(0xFF153B75),
-                  Color(0xFF19519E),
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isSearchHovered = true),
+      onExit: (_) => setState(() => _isSearchHovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: isSearchActive
+              ? [
+                  BoxShadow(
+                    color: borderColor.withValues(alpha: 0.16),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
                 ]
-              : const [
-                  AppColors.primary,
-                  AppColors.primaryLight,
-                  Color(0xFF29B6F6),
-                ],
+              : const [],
         ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: isDark ? 0.35 : 0.24),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
+        child: TextField(
+          controller: _searchController,
+          focusNode: _searchFocusNode,
+          onChanged: _onSearchChanged,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (value) {
+            _searchDebounce?.cancel();
+            currentSearch = value;
+            _fetchCatalogOnly();
+          },
+          decoration: InputDecoration(
+            hintText: 'Cari obat atau keluhan',
+            filled: true,
+            fillColor: searchFillColor,
+            hoverColor: isDark ? const Color(0xFF283241) : Colors.white,
+            prefixIcon: Icon(Icons.search_rounded, color: borderColor),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(
+                color: isSearchActive
+                    ? borderColor
+                    : borderColor.withValues(alpha: 0.7),
+                width: isSearchActive ? 2.0 : 1.4,
+              ),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: borderColor, width: 2.2),
+            ),
+            suffixIcon: (currentSearch != null &&
+                    currentSearch!.trim().isNotEmpty)
+                ? IconButton(
+                    tooltip: 'Hapus pencarian',
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () {
+                      _searchDebounce?.cancel();
+                      _searchController.clear();
+                      setState(() {
+                        currentSearch = null;
+                      });
+                      _fetchCatalogOnly();
+                    },
+                  )
+                : null,
           ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
-        child: Stack(
-          children: [
-            // Ornamen lingkaran 2D halus di latar hero
-            Positioned(
-              right: -28,
-              top: -32,
-              child: Container(
-                width: 120,
-                height: 120,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: 0.10),
-                ),
-              ),
-            ),
-            Positioned(
-              right: 22,
-              top: 18,
-              child: Icon(
-                Icons.local_hospital_rounded,
-                size: 56,
-                color: Colors.white.withValues(alpha: 0.10),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _timeGreeting(),
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.86),
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.3,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  _isInitialLoading && !_hasLoadedProfile
-                      ? const HomeGreetingSkeleton()
-                      : Text(
-                          'Halo, $namaUser!',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Cari obat asli & tanyakan keluhan ke Mediva AI.',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.85),
-                      fontSize: 12.5,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  MouseRegion(
-                    onEnter: (_) => setState(() => _isSearchHovered = true),
-                    onExit: (_) => setState(() => _isSearchHovered = false),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(
-                              alpha: isSearchActive ? 0.18 : 0.10,
-                            ),
-                            blurRadius: isSearchActive ? 14 : 8,
-                            offset: const Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: TextField(
-                        controller: _searchController,
-                        focusNode: _searchFocusNode,
-                        onChanged: _onSearchChanged,
-                        textInputAction: TextInputAction.search,
-                        onSubmitted: (value) {
-                          _searchDebounce?.cancel();
-                          currentSearch = value;
-                          _fetchCatalogOnly();
-                        },
-                        style: TextStyle(
-                          color: isDark ? Colors.white : const Color(0xFF0F172A),
-                          fontSize: 14,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: 'Cari obat atau keluhan...',
-                          hintStyle: TextStyle(
-                            color: isDark
-                                ? Colors.white60
-                                : const Color(0xFF64748B),
-                            fontSize: 13.5,
-                          ),
-                          filled: true,
-                          fillColor: isDark
-                              ? const Color(0xFF1B2433)
-                              : Colors.white,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                          prefixIcon: Icon(
-                            Icons.search_rounded,
-                            color: isDark
-                                ? const Color(0xFF64B5F6)
-                                : AppColors.primary,
-                          ),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            borderSide: BorderSide(
-                              color: Colors.white.withValues(alpha: 0.45),
-                              width: 1.2,
-                            ),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            borderSide: const BorderSide(
-                              color: Color(0xFF4DD0FF),
-                              width: 2.0,
-                            ),
-                          ),
-                          suffixIcon: (currentSearch != null &&
-                                  currentSearch!.trim().isNotEmpty)
-                              ? IconButton(
-                                  tooltip: 'Hapus pencarian',
-                                  icon: const Icon(Icons.close_rounded),
-                                  onPressed: () {
-                                    _searchDebounce?.cancel();
-                                    _searchController.clear();
-                                    setState(() {
-                                      currentSearch = null;
-                                    });
-                                    _fetchCatalogOnly();
-                                  },
-                                )
-                              : null,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
-    );
-  }
-
-  Widget _buildSectionHeader({
-    required IconData icon,
-    required String title,
-    required ColorScheme colorScheme,
-    Widget? trailing,
-  }) {
-    return Row(
-      children: [
-        Container(
-          width: 30,
-          height: 30,
-          decoration: BoxDecoration(
-            color: colorScheme.primary.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: Icon(icon, size: 17, color: colorScheme.primary),
-        ),
-        const SizedBox(width: 9),
-        Expanded(
-          child: Text(
-            title,
-            style: const TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.2,
-            ),
-          ),
-        ),
-        if (trailing != null) trailing,
-      ],
     );
   }
 
   Widget _buildCatalogCard({
     required Medicine obat,
-    required int index,
     required ColorScheme colorScheme,
     required bool isDark,
   }) {
@@ -749,7 +616,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Material(
       color: colorScheme.surface,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => Navigator.push(
@@ -758,25 +625,25 @@ class _HomeScreenState extends State<HomeScreen> {
             builder: (context) => ObatDetailScreen(obat: obat),
           ),
         ),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         child: CatalogCardShimmerOverlay(
-          phaseOffset: (index % 6) * 0.14,
+          animation: _catalogShimmerController,
           child: Ink(
             decoration: BoxDecoration(
               color: colorScheme.surface,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: colorScheme.primary.withValues(
-                  alpha: isDark ? 0.28 : 0.16,
+                  alpha: isDark ? 0.28 : 0.20,
                 ),
                 width: 1.1,
               ),
               boxShadow: [
                 BoxShadow(
                   color: (isDark ? Colors.black : AppColors.primary)
-                      .withValues(alpha: isDark ? 0.24 : 0.07),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
+                      .withValues(alpha: isDark ? 0.22 : 0.06),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
                 ),
               ],
             ),
@@ -826,37 +693,57 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                               ),
                       ),
-                      Positioned(
-                        top: 8,
-                        left: 8,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isOutOfStock
-                                ? AppColors.danger.withValues(alpha: 0.92)
-                                : obat.isObatKeras
-                                    ? const Color(0xFFE65100)
-                                        .withValues(alpha: 0.92)
-                                    : AppColors.success.withValues(alpha: 0.90),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            isOutOfStock
-                                ? 'Habis'
-                                : obat.isObatKeras
-                                    ? 'Obat Keras'
-                                    : 'Tersedia',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
+                      if (obat.isObatKeras)
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? const Color(0xFF3A1818)
+                                  : const Color(0xFFFFEBEE),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: Colors.red.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: const Text(
+                              'K',
+                              style: TextStyle(
+                                color: Colors.red,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                      if (isOutOfStock)
+                        Positioned(
+                          top: 8,
+                          right: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.danger.withValues(alpha: 0.92),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Text(
+                              'Habis',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -961,15 +848,15 @@ class _HomeScreenState extends State<HomeScreen> {
               border: Border.all(
                 color: isSelected
                     ? colorScheme.primary
-                    : colorScheme.primary.withValues(alpha: isDark ? 0.30 : 0.20),
+                    : colorScheme.primary.withValues(alpha: isDark ? 0.30 : 0.22),
                 width: 1.2,
               ),
               boxShadow: isSelected
                   ? [
                       BoxShadow(
-                        color: colorScheme.primary.withValues(alpha: 0.28),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
+                        color: colorScheme.primary.withValues(alpha: 0.24),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
                       ),
                     ]
                   : const [],
