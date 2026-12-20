@@ -53,7 +53,8 @@ class _MidtransPaymentScreenState extends State<MidtransPaymentScreen> {
             },
             onNavigationRequest: (NavigationRequest request) {
               // Deteksi callback Midtrans
-              if (request.url.contains('kelompok9.my.id') ||
+              if (request.url.contains('mediva.my.id') ||
+                  request.url.contains('kelompok9.my.id') ||
                   request.url.contains('ngrok') ||
                   request.url.contains('finish') ||
                   request.url.contains('localhost') ||

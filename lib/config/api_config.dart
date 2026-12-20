@@ -1,26 +1,21 @@
 class ApiConfig {
   ApiConfig._();
 
-  // Environment host dapat diubah via:
-  // flutter run --dart-define=API_HOST=https://kelompok9.my.id
+  // Backend Laravel via Cloudflare Tunnel 
+  // Override saat run --dart-define=API_HOST=https://api.mediva.my.id
   static const String host = String.fromEnvironment(
     'API_HOST',
-    defaultValue: 'https://deon-experimental-dalton.ngrok-free.dev',
+    defaultValue: 'http://localhost:8000',
   );
 
-  /// semua endpoint REST API.
   static const String baseUrl = '$host/api';
 
-  ///  Laravel storage.
   static const String storageUrl = '$host/storage';
 
-  /// Laravel Sanctum Bearer Token di SharedPreferences.
   static const String tokenKey = 'mediva_token';
 
-  /// data keranjang di SharedPreferences.
   static const String cartKey = 'mediva_cart';
 
-  /// gambar obat.
   static const Map<String, String> imageHeaders = {
     'ngrok-skip-browser-warning': 'true',
   };
