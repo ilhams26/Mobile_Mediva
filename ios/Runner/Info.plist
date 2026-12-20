@@ -45,5 +45,9 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Mediva membutuhkan akses kamera untuk mengambil foto resep dokter.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Mediva membutuhkan akses galeri untuk memilih foto resep dokter.</string>
 </dict>
 </plist>

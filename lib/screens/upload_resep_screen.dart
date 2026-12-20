@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import '../models/medicine.dart';
 import '../services/api_service.dart';
 import '../services/cart_service.dart';
+import '../utils/web_camera_capture.dart';
 
 class UploadResepScreen extends StatefulWidget {
   final Medicine? obat;
@@ -61,10 +62,49 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
     return null;
   }
 
+  void _applyPickedBytes(Uint8List bytes) {
+    if (bytes.length > _maxFileBytes) {
+      _showSnack('Ukuran foto resep maksimal 2 MB.', Colors.red);
+      return;
+    }
+
+    final ext = _detectImageExtension(bytes);
+    if (ext == null) {
+      _showSnack(
+        'Format foto resep hanya boleh JPG, JPEG, atau PNG.',
+        Colors.red,
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _imageBytes = bytes;
+      _imageFilename = 'resep_${DateTime.now().millisecondsSinceEpoch}.$ext';
+    });
+  }
+
   Future<void> _pickImage(ImageSource source) async {
     try {
+      if (kIsWeb && source == ImageSource.camera) {
+        final capture = await capturePhotoFromWebCamera(context);
+        if (!mounted) return;
+        if (capture.bytes != null) {
+          _applyPickedBytes(capture.bytes!);
+          return;
+        }
+        if (capture.errorMessage != null) {
+          _showSnack(capture.errorMessage!, Colors.red);
+          return;
+        }
+        if (!capture.unsupported) {
+          return;
+        }
+      }
+
       final pickedFile = await _picker.pickImage(
         source: source,
+        preferredCameraDevice: CameraDevice.rear,
         imageQuality: 75,
         maxWidth: 1200,
         maxHeight: 1200,
@@ -72,28 +112,15 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
       if (pickedFile == null) return;
 
       final bytes = await pickedFile.readAsBytes();
-      if (bytes.length > _maxFileBytes) {
-        _showSnack('Ukuran foto resep maksimal 2 MB.', Colors.red);
-        return;
-      }
-
-      final ext = _detectImageExtension(bytes);
-      if (ext == null) {
-        _showSnack(
-          'Format foto resep hanya boleh JPG, JPEG, atau PNG.',
-          Colors.red,
-        );
-        return;
-      }
-
-      if (!mounted) return;
-      setState(() {
-        _imageBytes = bytes;
-        _imageFilename = 'resep_${DateTime.now().millisecondsSinceEpoch}.$ext';
-      });
+      _applyPickedBytes(bytes);
     } catch (e) {
       debugPrint("Error ambil gambar: $e");
-      _showSnack('Gagal memilih gambar resep.', Colors.red);
+      _showSnack(
+        source == ImageSource.camera
+            ? 'Gagal membuka kamera. Pastikan izin kamera diaktifkan atau pilih foto dari Galeri.'
+            : 'Gagal memilih gambar resep.',
+        Colors.red,
+      );
     }
   }
 
@@ -229,19 +256,21 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
 
             Row(
               children: [
-                if (!kIsWeb) ...[
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _pickImage(ImageSource.camera),
-                      icon: const Icon(Icons.camera_alt),
-                      label: const Text("Kamera"),
-                    ),
-                  ),
-                  const SizedBox(width: 15),
-                ],
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => _pickImage(ImageSource.gallery),
+                    onPressed: _isUploading
+                        ? null
+                        : () => _pickImage(ImageSource.camera),
+                    icon: const Icon(Icons.camera_alt),
+                    label: const Text("Kamera"),
+                  ),
+                ),
+                const SizedBox(width: 15),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _isUploading
+                        ? null
+                        : () => _pickImage(ImageSource.gallery),
                     icon: const Icon(Icons.photo_library),
                     label: const Text("Galeri"),
                   ),

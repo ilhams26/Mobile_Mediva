@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mediva/config/api_config.dart';
 import 'package:mediva/models/order.dart';
 import 'package:mediva/models/resep_item.dart';
+import 'package:mediva/screens/upload_resep_screen.dart';
 import 'package:mediva/widgets/protected_resep_image.dart';
 
 void main() {
@@ -149,6 +150,53 @@ void main() {
 
       expect(attempts, 2);
       expect(find.byType(Image), findsOneWidget);
+    });
+  });
+
+  group('UploadResepScreen camera & gallery controls', () {
+    testWidgets('renders Kamera and Galeri buttons side-by-side in a Row', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: UploadResepScreen(
+            obatId: '3',
+            namaObat: 'Amoxicillin 500 mg',
+          ),
+        ),
+      );
+
+      final cameraLabel = find.text('Kamera');
+      final galleryLabel = find.text('Galeri');
+
+      expect(cameraLabel, findsOneWidget);
+      expect(galleryLabel, findsOneWidget);
+      expect(find.byIcon(Icons.camera_alt), findsOneWidget);
+      expect(find.byIcon(Icons.photo_library), findsOneWidget);
+
+      final cameraButton = find.ancestor(
+        of: cameraLabel,
+        matching: find.byType(OutlinedButton),
+      );
+      final galleryButton = find.ancestor(
+        of: galleryLabel,
+        matching: find.byType(OutlinedButton),
+      );
+      final cameraRow = find.ancestor(
+        of: cameraButton,
+        matching: find.byType(Row),
+      );
+      final galleryRow = find.ancestor(
+        of: galleryButton,
+        matching: find.byType(Row),
+      );
+
+      expect(cameraRow, findsOneWidget);
+      expect(galleryRow, findsOneWidget);
+      expect(
+        tester.widget<Row>(cameraRow),
+        same(tester.widget<Row>(galleryRow)),
+      );
     });
   });
 }
