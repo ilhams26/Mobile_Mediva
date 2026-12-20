@@ -1,13 +1,16 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/notification_item.dart';
 import '../services/api_service.dart';
-import '../services/cart_service.dart';
 import '../widgets/shimmer_skeleton.dart';
+import 'cart_screen.dart';
 
 class NotificationScreen extends StatefulWidget {
-  const NotificationScreen({super.key});
+  const NotificationScreen({super.key, this.onOpenCart});
+
+  /// Callback opsional ketika dibuka dari `MainScreen` agar bisa langsung
+  /// berpindah ke tab Keranjang sambil membawa referensi obat & resep.
+  final void Function({int? targetObatId, int? targetResepId})? onOpenCart;
 
   @override
   State<NotificationScreen> createState() => _NotificationScreenState();
@@ -33,12 +36,122 @@ class _NotificationScreenState extends State<NotificationScreen> {
     });
   }
 
-  Future<void> _markAsRead(String id, bool isRead) async {
-    if (isRead) return;
-    bool sukses = await ApiService.markNotificationAsRead(id);
+  Future<void> _markAsRead(NotificationItem notif) async {
+    if (notif.isRead) return;
+    final sukses = await ApiService.markNotificationAsRead(notif.id.toString());
+    if (!mounted) return;
     if (sukses) {
-      _fetchNotifications();
+      setState(() {
+        notifications = notifications
+            .map(
+              (item) => item.id == notif.id
+                  ? NotificationItem(
+                      id: item.id,
+                      title: item.title,
+                      message: item.message,
+                      tipe: item.tipe,
+                      referenceId: item.referenceId,
+                      resepId: item.resepId,
+                      obatId: item.obatId,
+                      obatNama: item.obatNama,
+                      isRead: true,
+                      createdAt: item.createdAt,
+                    )
+                  : item,
+            )
+            .toList();
+      });
     }
+  }
+
+  void _navigateToCart({int? targetObatId, int? targetResepId}) {
+    if (!mounted) return;
+    if (widget.onOpenCart != null) {
+      Navigator.pop(context);
+      widget.onOpenCart!(
+        targetObatId: targetObatId,
+        targetResepId: targetResepId,
+      );
+      return;
+    }
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CartScreen(
+          showBackButton: true,
+          targetObatId: targetObatId,
+          targetResepId: targetResepId,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleNotificationTap(NotificationItem notif) async {
+    await _markAsRead(notif);
+    if (!mounted) return;
+
+    // Notifikasi persetujuan resep -> langsung arahkan ke Keranjang agar
+    // status resep diverifikasi ulang ke Backend dan produk terkait dibuka.
+    if (notif.isPrescriptionApproved) {
+      _navigateToCart(
+        targetObatId: notif.obatId,
+        targetResepId: notif.targetResepId,
+      );
+      return;
+    }
+
+    // Notifikasi penolakan resep -> tampilkan dialog dengan opsi buka keranjang untuk unggah ulang
+    if (notif.tipe == 'resep_ditolak') {
+      showDialog(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(notif.title),
+          content: Text(notif.message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text("Tutup"),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(dialogContext);
+                _navigateToCart(
+                  targetObatId: notif.obatId,
+                  targetResepId: notif.targetResepId,
+                );
+              },
+              child: const Text("Buka Keranjang"),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(notif.title),
+        content: Text(notif.message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text("Tutup"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  IconData _iconForNotification(NotificationItem notif) {
+    if (notif.isPrescriptionApproved) {
+      return Icons.verified_outlined;
+    }
+    if (notif.tipe == 'resep_ditolak') {
+      return Icons.error_outline;
+    }
+    return Icons.notifications;
   }
 
   @override
@@ -80,6 +193,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                     itemCount: notifications.length,
                     itemBuilder: (context, index) {
                       final notif = notifications[index];
+                      final isApproved = notif.isPrescriptionApproved;
 
                       return Card(
                         elevation: notif.isRead ? 0 : 2,
@@ -92,7 +206,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
                           side: BorderSide(
                             color: notif.isRead
                                 ? Colors.transparent
-                                : colorScheme.primary.withValues(alpha: 0.5),
+                                : (isApproved
+                                    ? Colors.green.withValues(alpha: 0.5)
+                                    : colorScheme.primary
+                                        .withValues(alpha: 0.5)),
                           ),
                         ),
                         child: ListTile(
@@ -101,14 +218,19 @@ class _NotificationScreenState extends State<NotificationScreen> {
                             vertical: 8,
                           ),
                           leading: CircleAvatar(
-                            backgroundColor: notif.isRead
-                                ? Colors.grey.shade300
-                                : colorScheme.primary.withValues(alpha: 0.2),
+                            backgroundColor: isApproved
+                                ? Colors.green.withValues(alpha: 0.16)
+                                : (notif.isRead
+                                    ? Colors.grey.shade300
+                                    : colorScheme.primary
+                                        .withValues(alpha: 0.2)),
                             child: Icon(
-                              Icons.notifications,
-                              color: notif.isRead
-                                  ? Colors.grey
-                                  : colorScheme.primary,
+                              _iconForNotification(notif),
+                              color: isApproved
+                                  ? Colors.green.shade700
+                                  : (notif.isRead
+                                      ? Colors.grey
+                                      : colorScheme.primary),
                             ),
                           ),
                           title: Text(
@@ -122,136 +244,32 @@ class _NotificationScreenState extends State<NotificationScreen> {
                           ),
                           subtitle: Padding(
                             padding: const EdgeInsets.only(top: 5),
-                            child: Text(
-                              notif.message,
-                              style: TextStyle(
-                                color: isDark
-                                    ? Colors.grey.shade400
-                                    : Colors.black54,
-                              ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  notif.message,
+                                  style: TextStyle(
+                                    color: isDark
+                                        ? Colors.grey.shade400
+                                        : Colors.black54,
+                                  ),
+                                ),
+                                if (isApproved) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    "Ketuk untuk membuka keranjang & verifikasi resep",
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.green.shade700,
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
-                          onTap: () async {
-                            await _markAsRead(
-                              notif.id.toString(),
-                              notif.isRead,
-                            );
-
-                            if (notif.isPrescriptionApproved) {
-                              SharedPreferences prefs =
-                                  await SharedPreferences.getInstance();
-                              if (!context.mounted) return;
-                              bool isUsed = prefs.getBool(
-                                      'resep_used_${notif.id}') ??
-                                  false;
-
-                              if (isUsed) {
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        "Resep ini sudah pernah dimasukkan ke keranjang!",
-                                      ),
-                                      backgroundColor: Colors.red,
-                                    ),
-                                  );
-                                }
-                              } else {
-                                final navigator = Navigator.of(
-                                  context,
-                                  rootNavigator: true,
-                                );
-                                final messenger = ScaffoldMessenger.of(context);
-
-                                showDialog(
-                                  context: context,
-                                  barrierDismissible: false,
-                                  builder: (context) => const Center(
-                                    child: CircularProgressIndicator(),
-                                  ),
-                                );
-
-                                try {
-                                  final allMedicines =
-                                      await ApiService.getMedicines();
-                                  dynamic obatTarget;
-
-                                  for (var obat in allMedicines) {
-                                    if (notif.message.toLowerCase().contains(
-                                      obat.nama.toLowerCase(),
-                                    )) {
-                                      obatTarget = obat;
-                                      break;
-                                    }
-                                  }
-
-                                  navigator.pop();
-
-                                  if (obatTarget != null) {
-                                    await CartService.addToCart(obatTarget);
-                                    await prefs.setBool(
-                                      'resep_used_${notif.id}',
-                                      true,
-                                    );
-
-                                    messenger.showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          "${obatTarget.nama} berhasil dimasukkan ke keranjang!",
-                                        ),
-                                        backgroundColor: Colors.green,
-                                      ),
-                                    );
-                                  } else {
-                                    if (context.mounted) {
-                                      showDialog(
-                                        context: context,
-                                        builder: (context) => AlertDialog(
-                                          title: const Text("Resep Disetujui"),
-                                          content: const Text(
-                                            "Resep Anda valid. Silakan cari obat tersebut di beranda dan tambahkan ke keranjang secara manual.",
-                                          ),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () =>
-                                                  Navigator.pop(context),
-                                              child: const Text("Tutup"),
-                                            ),
-                                          ],
-                                        ),
-                                      );
-                                    }
-                                  }
-                                } catch (e) {
-                                  navigator.pop();
-                                  messenger.showSnackBar(
-                                    const SnackBar(
-                                      content: Text(
-                                        "Terjadi kesalahan jaringan saat mengambil obat.",
-                                      ),
-                                      backgroundColor: Colors.red,
-                                    ),
-                                  );
-                                }
-                              }
-                            } else {
-                              if (context.mounted) {
-                                showDialog(
-                                  context: context,
-                                  builder: (context) => AlertDialog(
-                                    title: Text(notif.title),
-                                    content: Text(notif.message),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () => Navigator.pop(context),
-                                        child: const Text("Tutup"),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              }
-                            }
-                          },
+                          onTap: () => _handleNotificationTap(notif),
                         ),
                       );
                     },

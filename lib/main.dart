@@ -1,8 +1,25 @@
+import 'dart:ui';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'config/app_theme.dart';
 import 'screens/login_screen.dart';
 import 'screens/onboarding_screen.dart';
+
+/// Mengaktifkan gestur klik-tahan-geser (drag-to-scroll) menggunakan mouse/trackpad
+/// pada Chrome Web & Desktop selain sentuhan layar di mobile.
+class MedivaScrollBehavior extends MaterialScrollBehavior {
+  const MedivaScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.stylus,
+        PointerDeviceKind.unknown,
+      };
+}
 
 final ValueNotifier<ThemeMode> themeNotifier = ValueNotifier(ThemeMode.light);
 
@@ -24,6 +41,7 @@ class MyApp extends StatelessWidget {
         return MaterialApp(
           title: 'Mediva',
           debugShowCheckedModeBanner: false,
+          scrollBehavior: const MedivaScrollBehavior(),
           themeMode: currentMode,
           theme: AppTheme.light,
           darkTheme: AppTheme.dark,

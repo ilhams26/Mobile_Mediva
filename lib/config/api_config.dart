@@ -1,29 +1,42 @@
+import 'package:flutter/foundation.dart';
+
 class ApiConfig {
   ApiConfig._();
 
-  // Environment host dapat diubah via:
-  // flutter run --dart-define=API_HOST=https://kelompok9.my.id
-  static const String host = String.fromEnvironment(
-    'API_HOST',
-    defaultValue: 'https://deon-experimental-dalton.ngrok-free.dev',
-  );
+  // Domain produksi terkonfirmasi dari konfigurasi deployment proyek (Web/.env.local).
+  // Override saat build/run via: --dart-define=API_HOST=https://api.mediva.my.id
+  static const String _configuredHost = String.fromEnvironment('API_HOST');
+  static const String productionHost = 'https://api.mediva.my.id';
+  static const String debugDefaultHost = 'http://localhost:8000';
 
-  /// semua endpoint REST API.
-  static const String baseUrl = '$host/api';
+  static String get host {
+    final raw = _configuredHost.trim().isNotEmpty
+        ? _configuredHost.trim()
+        : (kReleaseMode ? productionHost : debugDefaultHost);
+    final normalized =
+        raw.endsWith('/') ? raw.substring(0, raw.length - 1) : raw;
 
-  ///  Laravel storage.
-  static const String storageUrl = '$host/storage';
+    if (kReleaseMode && !normalized.startsWith('https://')) {
+      throw StateError(
+        'Release build wajib menggunakan HTTPS untuk API_HOST. Nilai saat ini tidak aman: $normalized',
+      );
+    }
 
-  /// Laravel Sanctum Bearer Token di SharedPreferences.
+    return normalized;
+  }
+
+  static String get baseUrl => '$host/api';
+
+  static String get storageUrl => '$host/storage';
+
   static const String tokenKey = 'mediva_token';
 
-  /// data keranjang di SharedPreferences.
   static const String cartKey = 'mediva_cart';
 
-  /// gambar obat.
-  static const Map<String, String> imageHeaders = {
-    'ngrok-skip-browser-warning': 'true',
-  };
+  static const Map<String, String> imageHeaders = {};
+
+  /// URL endpoint terproteksi untuk membaca foto resep dengan autentikasi Sanctum.
+  static String resepPhotoUrl(int resepId) => '$baseUrl/resep/$resepId/foto';
 
   static String? resolveImageUrl(String? path) {
     if (path == null) return null;
@@ -35,7 +48,8 @@ class ApiConfig {
       final hostUri = Uri.tryParse(host);
       if (parsed != null && hostUri != null && hostUri.host.isNotEmpty) {
         if ((parsed.host == 'localhost' || parsed.host == '127.0.0.1') &&
-            parsed.path.startsWith('/storage/')) {
+            (parsed.path.startsWith('/storage/') ||
+                parsed.path.startsWith('/api/'))) {
           return Uri(
             scheme: hostUri.scheme,
             host: hostUri.host,
@@ -45,7 +59,7 @@ class ApiConfig {
           ).toString();
         }
         if (parsed.scheme == 'http' &&
-            hostUri.scheme == 'https' &&
+            (hostUri.scheme == 'https' || kReleaseMode) &&
             parsed.host == hostUri.host) {
           return parsed.replace(scheme: 'https').toString();
         }
@@ -54,7 +68,7 @@ class ApiConfig {
     }
 
     final cleanPath = trimmed.startsWith('/') ? trimmed.substring(1) : trimmed;
-    if (cleanPath.startsWith('storage/')) {
+    if (cleanPath.startsWith('api/') || cleanPath.startsWith('storage/')) {
       return '$host/$cleanPath';
     }
     return '$storageUrl/$cleanPath';

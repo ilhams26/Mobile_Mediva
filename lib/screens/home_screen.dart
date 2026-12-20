@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../config/api_config.dart';
+import '../config/app_theme.dart';
 import '../models/medicine.dart';
 import '../models/medicine_category.dart';
 import '../services/ai_chat_service.dart';
@@ -10,19 +11,24 @@ import '../services/api_service.dart';
 import '../services/cart_service.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/ai_chat_bottom_sheet.dart';
+import '../widgets/auto_scroll_recommendations.dart';
 import '../widgets/mediva_robot_2d.dart';
 import '../widgets/shimmer_skeleton.dart';
+import 'cart_screen.dart';
 import 'notification_screen.dart';
 import 'obat_detail_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.onOpenCart});
+
+  final void Function({int? targetObatId, int? targetResepId})? onOpenCart;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with SingleTickerProviderStateMixin {
   List<Medicine> medicines = [];
   List<Medicine> recommendations = [];
   List<MedicineCategory> categories = [];
@@ -41,6 +47,18 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isSearchFocused = false;
   Timer? _searchDebounce;
 
+  /// Satu AnimationController bersama (tiap 3 detik) untuk seluruh kartu katalog
+  /// agar jauh lebih ringan di Chrome & perangkat mobile.
+  late final AnimationController _catalogShimmerController;
+
+  String _timeGreeting() {
+    final hour = DateTime.now().hour;
+    if (hour < 11) return 'Selamat Pagi';
+    if (hour < 15) return 'Selamat Siang';
+    if (hour < 18) return 'Selamat Sore';
+    return 'Selamat Malam';
+  }
+
   void _showChatSheet() {
     showModalBottomSheet(
       context: context,
@@ -55,6 +73,10 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _catalogShimmerController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 3),
+    )..repeat();
     _searchFocusNode.addListener(_onSearchFocusChanged);
     _fetchData();
   }
@@ -68,6 +90,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _catalogShimmerController.dispose();
     _searchDebounce?.cancel();
     _searchFocusNode.removeListener(_onSearchFocusChanged);
     _searchFocusNode.dispose();
@@ -134,6 +157,86 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  Future<void> _handleAddToCart(Medicine obat) async {
+    if (obat.stokTotal <= 0) {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.clearSnackBars();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Stok ${obat.nama} sedang habis.'),
+          backgroundColor: Colors.orange.shade800,
+        ),
+      );
+      return;
+    }
+
+    if (obat.isObatKeras) {
+      try {
+        await CartService.addToCart(obat);
+        if (!mounted) return;
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.clearSnackBars();
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              '${obat.nama} masuk keranjang dalam kondisi terkunci. Unggah resep agar divalidasi staf.',
+            ),
+            backgroundColor: Colors.orange.shade800,
+            duration: const Duration(seconds: 3),
+            action: SnackBarAction(
+              label: 'Keranjang',
+              textColor: Colors.white,
+              onPressed: () {
+                if (widget.onOpenCart != null) {
+                  widget.onOpenCart!(targetObatId: obat.id);
+                } else {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => CartScreen(targetObatId: obat.id),
+                    ),
+                  );
+                }
+              },
+            ),
+          ),
+        );
+      } catch (_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gagal masuk keranjang, coba lagi.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      return;
+    }
+
+    try {
+      await CartService.addToCart(obat);
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.clearSnackBars();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('${obat.nama} berhasil ditambah ke keranjang!'),
+          backgroundColor: Colors.green,
+          duration: const Duration(seconds: 1),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gagal masuk keranjang, coba lagi.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -141,21 +244,26 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Image.asset('assets/images/Logo_Mediva.png', height: 40),
+        title: Image.asset('assets/images/Logo_Mediva.png', height: 38),
         actions: [
           Stack(
             alignment: Alignment.center,
             children: [
               IconButton(
+                tooltip: 'Notifikasi',
                 icon: const Icon(Icons.notifications_outlined),
                 onPressed: () async {
                   await Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (context) => const NotificationScreen(),
+                      builder: (context) => NotificationScreen(
+                        onOpenCart: widget.onOpenCart,
+                      ),
                     ),
                   );
-                  _fetchData();
+                  if (mounted) {
+                    _fetchData();
+                  }
                 },
               ),
               if (unreadNotifCount > 0)
@@ -186,241 +294,87 @@ class _HomeScreenState extends State<HomeScreen> {
       body: RefreshIndicator(
         onRefresh: _fetchData,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16.0),
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // 1. SAPAAN RINGKAS SATU BARIS
               _isInitialLoading && !_hasLoadedProfile
                   ? const HomeGreetingSkeleton()
                   : Text(
-                      "Halo, $namaUser!",
+                      '${_timeGreeting()} $namaUser',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontSize: 22,
+                        fontSize: 21,
                         fontWeight: FontWeight.bold,
+                        letterSpacing: -0.2,
                       ),
                     ),
-              const SizedBox(height: 20),
-              Builder(
-                builder: (context) {
-                  final isTyping = _searchController.text.isNotEmpty;
-                  final isSearchActive =
-                      _isSearchHovered || _isSearchFocused || isTyping;
-                  final searchFillColor = isSearchActive
-                      ? (isDark ? const Color(0xFF283241) : Colors.white)
-                      : (isDark
-                          ? const Color(0xFF1F242C)
-                          : const Color(0xFFF1F5F9));
-                  final borderColor = colorScheme.primary;
+              const SizedBox(height: 14),
 
-                  return MouseRegion(
-                    onEnter: (_) => setState(() => _isSearchHovered = true),
-                    onExit: (_) => setState(() => _isSearchHovered = false),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: isSearchActive
-                            ? [
-                                BoxShadow(
-                                  color: borderColor.withValues(alpha: 0.16),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 3),
-                                ),
-                              ]
-                            : const [],
-                      ),
-                      child: TextField(
-                        controller: _searchController,
-                        focusNode: _searchFocusNode,
-                        onChanged: _onSearchChanged,
-                        textInputAction: TextInputAction.search,
-                        onSubmitted: (value) {
-                          _searchDebounce?.cancel();
-                          currentSearch = value;
-                          _fetchCatalogOnly();
-                        },
-                        decoration: InputDecoration(
-                          hintText: 'Cari obat atau keluhan',
-                          filled: true,
-                          fillColor: searchFillColor,
-                          hoverColor: isDark
-                              ? const Color(0xFF283241)
-                              : Colors.white,
-                          prefixIcon: Icon(Icons.search, color: borderColor),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide(
-                              color: isSearchActive
-                                  ? borderColor
-                                  : borderColor.withValues(alpha: 0.8),
-                              width: isSearchActive ? 2.0 : 1.5,
-                            ),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide(
-                              color: borderColor,
-                              width: 2.2,
-                            ),
-                          ),
-                          suffixIcon: (currentSearch != null &&
-                                  currentSearch!.trim().isNotEmpty)
-                              ? IconButton(
-                                  icon: const Icon(Icons.close),
-                                  onPressed: () {
-                                    _searchDebounce?.cancel();
-                                    _searchController.clear();
-                                    setState(() {
-                                      currentSearch = null;
-                                    });
-                                    _fetchCatalogOnly();
-                                  },
-                                )
-                              : null,
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(height: 25),
+              // 2. PENCARIAN OBAT
+              _buildSearchBar(colorScheme, isDark),
+
+              const SizedBox(height: 22),
+
+              // 3. REKOMENDASI UNTUKMU (BERGESER TIAP 3 DETIK)
               const Text(
-                "Rekomendasi Untukmu",
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                'Rekomendasi Untukmu',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: 12),
-              // Smart Product Recommendations (GET /api/katalog/rekomendasi)
               SizedBox(
-                height: 180,
+                height: 186,
                 child: Builder(
                   builder: (context) {
                     if (_isInitialLoading) {
                       return const HomeRecommendationSkeleton();
                     }
-                    final displayedRecommendations =
-                        recommendations.isNotEmpty
-                            ? recommendations
-                            : medicines.take(5).toList();
-                    if (displayedRecommendations.isEmpty) {
-                      return const Center(
-                        child: Text(
-                          "Belum ada rekomendasi obat.",
-                          style: TextStyle(color: Colors.grey),
+                    final displayedRecommendations = recommendations.isNotEmpty
+                        ? recommendations
+                        : medicines.take(6).toList();
+                    return AutoScrollRecommendations(
+                      items: displayedRecommendations,
+                      onTapMedicine: (obat) => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => ObatDetailScreen(obat: obat),
                         ),
-                      );
-                    }
-                    return ListView.builder(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: displayedRecommendations.length,
-                      itemBuilder: (context, index) {
-                        final obat = displayedRecommendations[index];
-                        final imageUrl = obat.fotoUrl;
-                        return GestureDetector(
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) => ObatDetailScreen(obat: obat),
-                            ),
-                          ),
-                          child: Container(
-                            width: 140,
-                            margin: const EdgeInsets.only(right: 12),
-                            decoration: BoxDecoration(
-                              color: colorScheme.surface,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: colorScheme.primary.withValues(alpha: 0.5),
-                              ),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: ClipRRect(
-                                    borderRadius: const BorderRadius.vertical(
-                                      top: Radius.circular(12),
-                                    ),
-                                    child: imageUrl != null
-                                        ? Image.network(
-                                            imageUrl,
-                                            headers: ApiConfig.imageHeaders,
-                                            width: double.infinity,
-                                            fit: BoxFit.cover,
-                                            loadingBuilder: (
-                                              context,
-                                              child,
-                                              loadingProgress,
-                                            ) {
-                                              if (loadingProgress == null) {
-                                                return child;
-                                              }
-                                              return const ImageShimmerBox();
-                                            },
-                                            errorBuilder: (_, __, ___) =>
-                                                const Center(
-                                              child: Icon(
-                                                Icons.medication,
-                                                color: Colors.grey,
-                                              ),
-                                            ),
-                                          )
-                                        : const Center(
-                                            child: Icon(
-                                              Icons.medication,
-                                              color: Colors.grey,
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                                Padding(
-                                  padding: const EdgeInsets.all(8.0),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        obat.nama,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      Text(
-                                        "Rp ${formatRupiah(obat.harga)}",
-                                        style: TextStyle(
-                                          color: colorScheme.primary,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
+                      ),
                     );
                   },
                 ),
               ),
 
-              const SizedBox(height: 25),
+              const SizedBox(height: 22),
+
+              // 4. KATEGORI (TANPA IKON KIRI, BISA DI-SCROLL / DRAG MOUSE & SENTUH)
               const Text(
-                "Kategori",
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                'Kategori',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               SizedBox(
-                height: 40,
+                height: 42,
                 child: _isInitialLoading && categories.isEmpty
                     ? const HomeCategorySkeleton()
                     : ListView(
                         scrollDirection: Axis.horizontal,
+                        physics: const BouncingScrollPhysics(
+                          parent: AlwaysScrollableScrollPhysics(),
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 2),
                         children: [
                           _buildCategoryChip(
-                            "Semua",
+                            'Semua',
                             null,
                             colorScheme,
                             isDark,
@@ -436,194 +390,95 @@ class _HomeScreenState extends State<HomeScreen> {
                         ],
                       ),
               ),
-              const SizedBox(height: 25),
-              const Text(
-                "Katalog Obat",
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+
+              const SizedBox(height: 22),
+
+              // 5. KATALOG OBAT DENGAN SHIMMER RINGAN TIAP 3 DETIK & BADGE K
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Katalog Obat',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  if (!_isCatalogLoading)
+                    Text(
+                      '${medicines.length} produk',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: colorScheme.onSurface.withValues(alpha: 0.58),
+                      ),
+                    ),
+                ],
               ),
-              const SizedBox(height: 15),
+              const SizedBox(height: 12),
               _isCatalogLoading
                   ? const HomeCatalogGridSkeleton()
                   : medicines.isEmpty
-                  ? const Center(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: 32),
-                        child: Text("Obat tidak ditemukan"),
-                      ),
-                    )
-                  : GridView.builder(
-                      physics: const NeverScrollableScrollPhysics(),
-                      shrinkWrap: true,
-                      itemCount: medicines.length,
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
-                        childAspectRatio: 0.65,
-                      ),
-                      itemBuilder: (context, index) {
-                        final obat = medicines[index];
-                        final imageUrl = obat.fotoUrl;
-
-                        return GestureDetector(
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (context) =>
-                                  ObatDetailScreen(obat: obat),
+                      ? Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 36,
+                            horizontal: 20,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colorScheme.surface,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: colorScheme.outline.withValues(alpha: 0.16),
                             ),
                           ),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: colorScheme.surface,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: colorScheme.primary),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  child: ClipRRect(
-                                    borderRadius: const BorderRadius.vertical(
-                                      top: Radius.circular(12),
-                                    ),
-                                    child: imageUrl != null
-                                        ? Image.network(
-                                            imageUrl,
-                                            headers: ApiConfig.imageHeaders,
-                                            width: double.infinity,
-                                            fit: BoxFit.cover,
-                                            loadingBuilder: (
-                                              context,
-                                              child,
-                                              loadingProgress,
-                                            ) {
-                                              if (loadingProgress == null) {
-                                                return child;
-                                              }
-                                              return const ImageShimmerBox();
-                                            },
-                                            errorBuilder:
-                                                (context, error, stackTrace) =>
-                                                    const Center(
-                                              child: Icon(
-                                                Icons.medication,
-                                                size: 50,
-                                                color: Colors.grey,
-                                              ),
-                                            ),
-                                          )
-                                        : const Center(
-                                            child: Icon(
-                                              Icons.medication,
-                                              size: 50,
-                                              color: Colors.grey,
-                                            ),
-                                          ),
-                                  ),
+                          child: Column(
+                            children: [
+                              Icon(
+                                Icons.search_off_rounded,
+                                size: 42,
+                                color: colorScheme.primary.withValues(alpha: 0.45),
+                              ),
+                              const SizedBox(height: 10),
+                              const Text(
+                                'Obat tidak ditemukan',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
                                 ),
-                                Padding(
-                                  padding: const EdgeInsets.all(10),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        obat.nama,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        "Rp ${formatRupiah(obat.harga)}",
-                                        style: TextStyle(
-                                          color: colorScheme.primary,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 8),
-                                      SizedBox(
-                                        width: double.infinity,
-                                        child: ElevatedButton(
-                                          onPressed: () async {
-                                            if (obat.isObatKeras) {
-                                              ScaffoldMessenger.of(
-                                                context,
-                                              ).showSnackBar(
-                                                const SnackBar(
-                                                  content: Text(
-                                                    "Obat Keras! Wajib lampirkan resep di halaman detail.",
-                                                  ),
-                                                  backgroundColor:
-                                                      Colors.orange,
-                                                  duration: Duration(
-                                                    seconds: 2,
-                                                  ),
-                                                ),
-                                              );
-                                              Navigator.push(
-                                                context,
-                                                MaterialPageRoute(
-                                                  builder: (context) =>
-                                                      ObatDetailScreen(
-                                                    obat: obat,
-                                                  ),
-                                                ),
-                                              );
-                                            } else {
-                                              try {
-                                                await CartService.addToCart(
-                                                  obat,
-                                                );
-                                                if (context.mounted) {
-                                                  ScaffoldMessenger.of(
-                                                    context,
-                                                  ).showSnackBar(
-                                                    SnackBar(
-                                                      content: Text(
-                                                        "${obat.nama} berhasil ditambah ke keranjang!",
-                                                      ),
-                                                      backgroundColor:
-                                                          Colors.green,
-                                                      duration: const Duration(
-                                                        seconds: 1,
-                                                      ),
-                                                    ),
-                                                  );
-                                                }
-                                              } catch (e) {
-                                                if (context.mounted) {
-                                                  ScaffoldMessenger.of(
-                                                    context,
-                                                  ).showSnackBar(
-                                                    const SnackBar(
-                                                      content: Text(
-                                                        "Gagal masuk keranjang, coba lagi.",
-                                                      ),
-                                                      backgroundColor:
-                                                          Colors.red,
-                                                    ),
-                                                  );
-                                                }
-                                              }
-                                            }
-                                          },
-                                          child: const Text("Tambah"),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Coba kata kunci lain atau pilih kategori Semua.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: colorScheme.onSurface
+                                      .withValues(alpha: 0.6),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
-                        );
-                      },
-                    ),
+                        )
+                      : GridView.builder(
+                          physics: const NeverScrollableScrollPhysics(),
+                          shrinkWrap: true,
+                          itemCount: medicines.length,
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 12,
+                            mainAxisSpacing: 12,
+                            childAspectRatio: 0.63,
+                          ),
+                          itemBuilder: (context, index) {
+                            return _buildCatalogCard(
+                              obat: medicines[index],
+                              colorScheme: colorScheme,
+                              isDark: isDark,
+                            );
+                          },
+                        ),
             ],
           ),
         ),
@@ -676,31 +531,350 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _buildSearchBar(ColorScheme colorScheme, bool isDark) {
+    final isTyping = _searchController.text.isNotEmpty;
+    final isSearchActive = _isSearchHovered || _isSearchFocused || isTyping;
+    final searchFillColor = isSearchActive
+        ? (isDark ? const Color(0xFF283241) : Colors.white)
+        : (isDark ? const Color(0xFF1F242C) : const Color(0xFFF8FBFF));
+    final borderColor = colorScheme.primary;
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isSearchHovered = true),
+      onExit: (_) => setState(() => _isSearchHovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: isSearchActive
+              ? [
+                  BoxShadow(
+                    color: borderColor.withValues(alpha: 0.16),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ]
+              : const [],
+        ),
+        child: TextField(
+          controller: _searchController,
+          focusNode: _searchFocusNode,
+          onChanged: _onSearchChanged,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (value) {
+            _searchDebounce?.cancel();
+            currentSearch = value;
+            _fetchCatalogOnly();
+          },
+          decoration: InputDecoration(
+            hintText: 'Cari obat atau keluhan',
+            filled: true,
+            fillColor: searchFillColor,
+            hoverColor: isDark ? const Color(0xFF283241) : Colors.white,
+            prefixIcon: Icon(Icons.search_rounded, color: borderColor),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(
+                color: isSearchActive
+                    ? borderColor
+                    : borderColor.withValues(alpha: 0.7),
+                width: isSearchActive ? 2.0 : 1.4,
+              ),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: borderColor, width: 2.2),
+            ),
+            suffixIcon: (currentSearch != null &&
+                    currentSearch!.trim().isNotEmpty)
+                ? IconButton(
+                    tooltip: 'Hapus pencarian',
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () {
+                      _searchDebounce?.cancel();
+                      _searchController.clear();
+                      setState(() {
+                        currentSearch = null;
+                      });
+                      _fetchCatalogOnly();
+                    },
+                  )
+                : null,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCatalogCard({
+    required Medicine obat,
+    required ColorScheme colorScheme,
+    required bool isDark,
+  }) {
+    final imageUrl = obat.fotoUrl;
+    final bool isOutOfStock = obat.stokTotal <= 0;
+
+    return Material(
+      color: colorScheme.surface,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => ObatDetailScreen(obat: obat),
+          ),
+        ),
+        borderRadius: BorderRadius.circular(14),
+        child: CatalogCardShimmerOverlay(
+          animation: _catalogShimmerController,
+          child: Ink(
+            decoration: BoxDecoration(
+              color: colorScheme.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: colorScheme.primary.withValues(
+                  alpha: isDark ? 0.28 : 0.20,
+                ),
+                width: 1.1,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: (isDark ? Colors.black : AppColors.primary)
+                      .withValues(alpha: isDark ? 0.22 : 0.06),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Container(
+                        color: isDark
+                            ? const Color(0xFF252A33)
+                            : const Color(0xFFF3F8FF),
+                        child: imageUrl != null
+                            ? Image.network(
+                                imageUrl,
+                                headers: ApiConfig.imageHeaders,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                                loadingBuilder: (
+                                  context,
+                                  child,
+                                  loadingProgress,
+                                ) {
+                                  if (loadingProgress == null) {
+                                    return child;
+                                  }
+                                  return const ImageShimmerBox();
+                                },
+                                errorBuilder: (context, error, stackTrace) =>
+                                    Center(
+                                  child: Icon(
+                                    Icons.medication_rounded,
+                                    size: 46,
+                                    color: colorScheme.primary
+                                        .withValues(alpha: 0.42),
+                                  ),
+                                ),
+                              )
+                            : Center(
+                                child: Icon(
+                                  Icons.medication_rounded,
+                                  size: 46,
+                                  color: colorScheme.primary
+                                      .withValues(alpha: 0.42),
+                                ),
+                              ),
+                      ),
+                      if (obat.isObatKeras)
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? const Color(0xFF3A1818)
+                                  : const Color(0xFFFFEBEE),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: Colors.red.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: const Text(
+                              'K',
+                              style: TextStyle(
+                                color: Colors.red,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (isOutOfStock)
+                        Positioned(
+                          top: 8,
+                          right: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.danger.withValues(alpha: 0.92),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: const Text(
+                              'Habis',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 9, 10, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        obat.nama,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Stok: ${obat.stokTotal}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: colorScheme.onSurface.withValues(alpha: 0.56),
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        'Rp ${formatRupiah(obat.harga)}',
+                        style: TextStyle(
+                          color: colorScheme.primary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 36,
+                        child: ElevatedButton.icon(
+                          onPressed:
+                              isOutOfStock ? null : () => _handleAddToCart(obat),
+                          style: ElevatedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          icon: Icon(
+                            obat.isObatKeras
+                                ? Icons.lock_outline_rounded
+                                : Icons.add_shopping_cart_rounded,
+                            size: 15,
+                          ),
+                          label: const Text(
+                            'Tambah',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildCategoryChip(
     String title,
     int? kategoriId,
     ColorScheme colorScheme,
     bool isDark,
   ) {
-    bool isSelected = currentKategoriId == kategoriId;
-    return Container(
-      margin: const EdgeInsets.only(right: 10),
-      child: FilterChip(
-        label: Text(
-          title,
-          style: TextStyle(
-            color: isSelected ? Colors.white : colorScheme.onSurface,
+    final bool isSelected = currentKategoriId == kategoriId;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () {
+            if (currentKategoriId == kategoriId) return;
+            setState(() {
+              currentKategoriId = kategoriId;
+            });
+            _fetchData(reloadCategories: false);
+          },
+          borderRadius: BorderRadius.circular(22),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: isSelected ? colorScheme.primary : colorScheme.surface,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: isSelected
+                    ? colorScheme.primary
+                    : colorScheme.primary.withValues(alpha: isDark ? 0.30 : 0.22),
+                width: 1.2,
+              ),
+              boxShadow: isSelected
+                  ? [
+                      BoxShadow(
+                        color: colorScheme.primary.withValues(alpha: 0.24),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ]
+                  : const [],
+            ),
+            child: Center(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                  color: isSelected
+                      ? Colors.white
+                      : (isDark ? Colors.white70 : const Color(0xFF1E293B)),
+                ),
+              ),
+            ),
           ),
         ),
-        selected: isSelected,
-        onSelected: (bool value) {
-          setState(() {
-            currentKategoriId = kategoriId;
-            _fetchData(reloadCategories: false);
-          });
-        },
-        selectedColor: colorScheme.primary,
-        backgroundColor: colorScheme.surface,
       ),
     );
   }

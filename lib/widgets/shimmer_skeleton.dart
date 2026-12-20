@@ -558,3 +558,68 @@ class DropdownFieldSkeleton extends StatelessWidget {
     );
   }
 }
+
+/// Overlay kilau shimmer diagonal halus (kiri atas -> kanan bawah) setiap ~3 detik
+/// menggunakan satu [animation] bersama agar ringan di Chrome & mobile.
+class CatalogCardShimmerOverlay extends StatelessWidget {
+  const CatalogCardShimmerOverlay({
+    super.key,
+    required this.child,
+    required this.animation,
+  });
+
+  final Widget child;
+  final Animation<double> animation;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return child;
+    }
+
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sheenColor = isDark
+        ? const Color(0xFF90CAF9).withValues(alpha: 0.14)
+        : Colors.white.withValues(alpha: 0.45);
+
+    return Stack(
+      children: [
+        child,
+        Positioned.fill(
+          child: IgnorePointer(
+            child: RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: animation,
+                builder: (context, _) {
+                  // Kilau hanya menyapu selama 24% siklus (~0.72s) lalu diam tenang ~2.3s
+                  final double t = animation.value;
+                  if (t > 0.24) {
+                    return const SizedBox.shrink();
+                  }
+                  final double progress = Curves.easeInOut.transform(t / 0.24);
+                  // Bergerak diagonal dari kiri-atas (-1.6, -1.6) ke kanan-bawah (+1.6, +1.6)
+                  final double pos = -1.6 + progress * 3.2;
+
+                  return DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment(pos - 0.65, pos - 0.65),
+                        end: Alignment(pos + 0.65, pos + 0.65),
+                        colors: [
+                          Colors.transparent,
+                          sheenColor,
+                          Colors.transparent,
+                        ],
+                        stops: const [0.15, 0.5, 0.85],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

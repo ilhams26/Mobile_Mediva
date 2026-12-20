@@ -18,7 +18,9 @@ class CartService {
       items.fold<int>(0, (sum, item) => sum + item.qty);
 
   // Tambah obat ke keranjang. Jika sudah ada, qty bertambah 1.
-  static Future<void> addToCart(Medicine medicine) async {
+  // Obat keras otomatis masuk keranjang dalam keadaan tidak terpilih (terkunci)
+  // sampai resep yang sesuai diverifikasi disetujui oleh Backend.
+  static Future<void> addToCart(Medicine medicine, {int? resepId}) async {
     final items = await getCart();
 
     final index = items.indexWhere((item) => item.id == medicine.id);
@@ -26,6 +28,9 @@ class CartService {
     if (index != -1) {
       if (items[index].qty < medicine.stokTotal) {
         items[index].qty++;
+      }
+      if (resepId != null) {
+        items[index].resepId = resepId;
       }
     } else {
       items.add(CartItem(
@@ -35,10 +40,55 @@ class CartService {
         jenis: medicine.jenis,
         qty: 1,
         stokTotal: medicine.stokTotal,
-        selected: true,
+        selected: !medicine.isObatKeras,
+        resepId: resepId,
       ));
     }
 
+    await saveCart(items);
+  }
+
+  /// Pastikan obat keras ada di keranjang (jika belum ada, masukkan dengan qty 1)
+  /// lalu tautkan referensi `resepId` yang baru diunggah. Item tetap terkunci sampai
+  /// disetujui staf dan diverifikasi dari Backend.
+  static Future<void> ensureItemWithResep(
+    Medicine medicine,
+    int resepId,
+  ) async {
+    final items = await getCart();
+    final index = items.indexWhere((item) => item.id == medicine.id);
+
+    if (index != -1) {
+      items[index].resepId = resepId;
+      if (items[index].isObatKeras) {
+        items[index].selected = false;
+      }
+    } else {
+      items.add(CartItem(
+        id: medicine.id,
+        nama: medicine.nama,
+        harga: medicine.harga,
+        jenis: medicine.jenis,
+        qty: 1,
+        stokTotal: medicine.stokTotal,
+        selected: !medicine.isObatKeras,
+        resepId: resepId,
+      ));
+    }
+
+    await saveCart(items);
+  }
+
+  /// Tautkan `resepId` yang baru diunggah ke item obat keras yang sudah ada di keranjang.
+  static Future<void> attachResepToItem(int obatId, int resepId) async {
+    final items = await getCart();
+    final index = items.indexWhere((item) => item.id == obatId);
+    if (index == -1) return;
+
+    items[index].resepId = resepId;
+    if (items[index].isObatKeras) {
+      items[index].selected = false;
+    }
     await saveCart(items);
   }
 

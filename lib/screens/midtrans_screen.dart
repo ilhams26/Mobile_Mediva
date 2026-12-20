@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import '../config/api_config.dart';
 import '../utils/external_url_opener.dart';
 
 class MidtransPaymentScreen extends StatefulWidget {
@@ -16,6 +17,76 @@ class MidtransPaymentScreen extends StatefulWidget {
     this.redirectUrl,
   });
 
+  /// Deteksi apakah URL tujuan merupakan redirect selesai/gagal dari Midtrans Snap.
+  /// Mengembalikan:
+  /// - `true` jika redirect mengindikasikan pembayaran diproses/selesai
+  /// - `false` jika redirect mengindikasikan error/batal/kedaluwarsa
+  /// - `null` jika URL masih bagian dari alur halaman Midtrans atau bukan callback
+  static bool? parsePaymentCallbackResult(
+    String url, {
+    String? configuredHost,
+  }) {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || uri.host.isEmpty) {
+      return null;
+    }
+
+    final host = uri.host.toLowerCase();
+    final path = uri.path.toLowerCase();
+
+    // Jangan potong halaman internal Midtrans / 3DS gateway Midtrans sendiri
+    if (host == 'midtrans.com' ||
+        host.endsWith('.midtrans.com') ||
+        host == 'veritrans.co.id' ||
+        host.endsWith('.veritrans.co.id')) {
+      return null;
+    }
+
+    final apiHostUri = Uri.tryParse((configuredHost ?? ApiConfig.host).trim());
+    final apiHost = apiHostUri?.host.toLowerCase() ?? '';
+
+    final isMedivaPaymentPath = path == '/payment/finish' ||
+        path.startsWith('/payment/finish/') ||
+        path == '/payment/error' ||
+        path.startsWith('/payment/error/') ||
+        path == '/payment/unfinish' ||
+        path.startsWith('/payment/unfinish/');
+
+    final isKnownAppHost = (apiHost.isNotEmpty && host == apiHost) ||
+        host == 'mediva.my.id' ||
+        host.endsWith('.mediva.my.id') ||
+        host == 'kelompok9.my.id' ||
+        host.endsWith('.kelompok9.my.id') ||
+        host.contains('ngrok') ||
+        host == 'localhost' ||
+        host == '127.0.0.1' ||
+        host == '10.0.2.2' ||
+        host == '103.174.237.194';
+
+    final hasMidtransQuery = uri.queryParameters.containsKey('order_id') ||
+        uri.queryParameters.containsKey('transaction_status') ||
+        uri.queryParameters.containsKey('status_code');
+
+    final isDefaultSandboxFallback =
+        (host == 'example.com' || host == 'www.example.com') &&
+            hasMidtransQuery;
+
+    if (!isMedivaPaymentPath && !isKnownAppHost && !isDefaultSandboxFallback) {
+      return null;
+    }
+
+    final txStatus =
+        (uri.queryParameters['transaction_status'] ?? '').toLowerCase();
+    final isFailedOrCancelled = path == '/payment/error' ||
+        path.startsWith('/payment/error/') ||
+        txStatus == 'cancel' ||
+        txStatus == 'deny' ||
+        txStatus == 'expire' ||
+        txStatus == 'failure';
+
+    return !isFailedOrCancelled;
+  }
+
   @override
   State<MidtransPaymentScreen> createState() => _MidtransPaymentScreenState();
 }
@@ -26,6 +97,19 @@ class _MidtransPaymentScreenState extends State<MidtransPaymentScreen> {
   late final String _midtransUrl;
   late final bool _useEmbeddedWebView;
   bool _popupOpened = false;
+  bool _hasCompleted = false;
+
+  bool _tryHandleCallbackUrl(String url) {
+    final callbackResult = MidtransPaymentScreen.parsePaymentCallbackResult(url);
+    if (callbackResult == null) {
+      return false;
+    }
+    if (!_hasCompleted && mounted) {
+      _hasCompleted = true;
+      Navigator.pop(context, callbackResult);
+    }
+    return true;
+  }
 
   @override
   void initState() {
@@ -45,6 +129,9 @@ class _MidtransPaymentScreenState extends State<MidtransPaymentScreen> {
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
         ..setNavigationDelegate(
           NavigationDelegate(
+            onPageStarted: (String url) {
+              _tryHandleCallbackUrl(url);
+            },
             onPageFinished: (String url) {
               if (!mounted) return;
               setState(() {
@@ -52,16 +139,7 @@ class _MidtransPaymentScreenState extends State<MidtransPaymentScreen> {
               });
             },
             onNavigationRequest: (NavigationRequest request) {
-              // Deteksi callback Midtrans
-              if (request.url.contains('kelompok9.my.id') ||
-                  request.url.contains('ngrok') ||
-                  request.url.contains('finish') ||
-                  request.url.contains('localhost') ||
-                  request.url.contains('10.0.2.2') ||
-                  request.url.contains('103.174.237.194')) {
-                if (mounted) {
-                  Navigator.pop(context, true);
-                }
+              if (_tryHandleCallbackUrl(request.url)) {
                 return NavigationDecision.prevent;
               }
               return NavigationDecision.navigate;

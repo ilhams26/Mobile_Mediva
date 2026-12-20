@@ -7,6 +7,7 @@ import '../services/api_service.dart';
 import '../services/order_service.dart';
 import '../utils/confirm_dialog.dart';
 import '../utils/currency_formatter.dart';
+import '../widgets/protected_resep_image.dart';
 import '../widgets/shimmer_skeleton.dart';
 
 class OrderScreen extends StatefulWidget {
@@ -278,13 +279,45 @@ class _OrderScreenState extends State<OrderScreen> {
                   ),
                   if (order.resepDetail != null) ...[
                     const SizedBox(height: 4),
-                    Text(
-                      "Resep #${order.resepDetail!.id}: ${order.resepDetail!.statusLabel}",
-                      style: TextStyle(
-                        color: colorScheme.primary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            "Resep #${order.resepDetail!.id}: ${order.resepDetail!.statusLabel}",
+                            style: TextStyle(
+                              color: colorScheme.primary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (order.resepDetail!.fotoResep != null)
+                          TextButton.icon(
+                            onPressed: () => showProtectedResepPreviewDialog(
+                              context,
+                              resepId: order.resepDetail!.id,
+                              statusLabel: order.resepDetail!.statusLabel,
+                              imageUrl: order.resepDetail!.fotoResep,
+                            ),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: const Icon(
+                              Icons.receipt_long_outlined,
+                              size: 14,
+                            ),
+                            label: const Text(
+                              'Lihat Foto',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ),
+                      ],
                     ),
                   ],
                   const SizedBox(height: 10),

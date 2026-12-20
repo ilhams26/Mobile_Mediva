@@ -1,9 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
+
+import '../models/medicine.dart';
 import '../services/api_service.dart';
+import '../services/cart_service.dart';
+import '../utils/web_camera_capture.dart';
 
 class UploadResepScreen extends StatefulWidget {
+  final Medicine? obat;
   final String? obatId;
   final String? namaObat;
   final int? orderId;
@@ -11,6 +16,7 @@ class UploadResepScreen extends StatefulWidget {
 
   const UploadResepScreen({
     super.key,
+    this.obat,
     this.obatId,
     this.namaObat,
     this.orderId,
@@ -56,10 +62,49 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
     return null;
   }
 
+  void _applyPickedBytes(Uint8List bytes) {
+    if (bytes.length > _maxFileBytes) {
+      _showSnack('Ukuran foto resep maksimal 2 MB.', Colors.red);
+      return;
+    }
+
+    final ext = _detectImageExtension(bytes);
+    if (ext == null) {
+      _showSnack(
+        'Format foto resep hanya boleh JPG, JPEG, atau PNG.',
+        Colors.red,
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _imageBytes = bytes;
+      _imageFilename = 'resep_${DateTime.now().millisecondsSinceEpoch}.$ext';
+    });
+  }
+
   Future<void> _pickImage(ImageSource source) async {
     try {
+      if (kIsWeb && source == ImageSource.camera) {
+        final capture = await capturePhotoFromWebCamera(context);
+        if (!mounted) return;
+        if (capture.bytes != null) {
+          _applyPickedBytes(capture.bytes!);
+          return;
+        }
+        if (capture.errorMessage != null) {
+          _showSnack(capture.errorMessage!, Colors.red);
+          return;
+        }
+        if (!capture.unsupported) {
+          return;
+        }
+      }
+
       final pickedFile = await _picker.pickImage(
         source: source,
+        preferredCameraDevice: CameraDevice.rear,
         imageQuality: 75,
         maxWidth: 1200,
         maxHeight: 1200,
@@ -67,38 +112,48 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
       if (pickedFile == null) return;
 
       final bytes = await pickedFile.readAsBytes();
-      if (bytes.length > _maxFileBytes) {
-        _showSnack('Ukuran foto resep maksimal 2 MB.', Colors.red);
-        return;
-      }
-
-      final ext = _detectImageExtension(bytes);
-      if (ext == null) {
-        _showSnack(
-          'Format foto resep hanya boleh JPG, JPEG, atau PNG.',
-          Colors.red,
-        );
-        return;
-      }
-
-      if (!mounted) return;
-      setState(() {
-        _imageBytes = bytes;
-        _imageFilename = 'resep_${DateTime.now().millisecondsSinceEpoch}.$ext';
-      });
+      _applyPickedBytes(bytes);
     } catch (e) {
       debugPrint("Error ambil gambar: $e");
-      _showSnack('Gagal memilih gambar resep.', Colors.red);
+      _showSnack(
+        source == ImageSource.camera
+            ? 'Gagal membuka kamera. Pastikan izin kamera diaktifkan atau pilih foto dari Galeri.'
+            : 'Gagal memilih gambar resep.',
+        Colors.red,
+      );
     }
+  }
+
+  int? get _resolvedObatId {
+    if (widget.obat != null) return widget.obat!.id;
+    if (widget.obatId != null) return int.tryParse(widget.obatId!);
+    return null;
+  }
+
+  String? get _resolvedNamaObat {
+    if (widget.namaObat != null && widget.namaObat!.isNotEmpty) {
+      return widget.namaObat;
+    }
+    return widget.obat?.nama;
   }
 
   Future<void> _handleUpload() async {
     if (_imageBytes == null || _imageFilename == null) return;
+    final targetObatId = _resolvedObatId;
+    if (targetObatId == null) {
+      _showSnack(
+        'Produk obat keras tidak teridentifikasi. Silakan pilih obat dari katalog atau keranjang.',
+        Colors.red,
+      );
+      return;
+    }
+
     setState(() => _isUploading = true);
 
     final result = await ApiService.uploadPrescription(
       bytes: _imageBytes!,
       filename: _imageFilename!,
+      obatId: targetObatId,
       orderId: widget.orderId,
     );
 
@@ -110,9 +165,19 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
       final int? resepId = result.data?['id'] != null
           ? int.tryParse(result.data!['id'].toString())
           : null;
+
+      if (resepId != null) {
+        if (widget.obat != null) {
+          await CartService.ensureItemWithResep(widget.obat!, resepId);
+        } else {
+          await CartService.attachResepToItem(targetObatId, resepId);
+        }
+      }
+
+      if (!mounted) return;
       _showSnack(
         resepId != null
-            ? "Resep #$resepId berhasil dikirim! Menunggu validasi staf."
+            ? "Resep #$resepId berhasil dikirim! Produk berada di keranjang menunggu validasi staf."
             : result.message,
         Colors.green,
       );
@@ -139,8 +204,8 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              widget.namaObat != null && widget.namaObat!.isNotEmpty
-                  ? "Resep untuk: ${widget.namaObat}"
+              _resolvedNamaObat != null && _resolvedNamaObat!.isNotEmpty
+                  ? "Resep untuk: $_resolvedNamaObat"
                   : "Upload Foto Resep Dokter",
               style: TextStyle(
                 fontSize: 18,
@@ -191,19 +256,21 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
 
             Row(
               children: [
-                if (!kIsWeb) ...[
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _pickImage(ImageSource.camera),
-                      icon: const Icon(Icons.camera_alt),
-                      label: const Text("Kamera"),
-                    ),
-                  ),
-                  const SizedBox(width: 15),
-                ],
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => _pickImage(ImageSource.gallery),
+                    onPressed: _isUploading
+                        ? null
+                        : () => _pickImage(ImageSource.camera),
+                    icon: const Icon(Icons.camera_alt),
+                    label: const Text("Kamera"),
+                  ),
+                ),
+                const SizedBox(width: 15),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _isUploading
+                        ? null
+                        : () => _pickImage(ImageSource.gallery),
                     icon: const Icon(Icons.photo_library),
                     label: const Text("Galeri"),
                   ),

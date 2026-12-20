@@ -34,6 +34,7 @@ class OrderService {
     List<CartItem> selectedItems, {
     required String metodePembayaran,
     int? resepId,
+    List<int>? resepIds,
   }) async {
     try {
       final itemsPayload =
@@ -43,6 +44,7 @@ class OrderService {
         items: itemsPayload,
         metodePembayaran: metodePembayaran,
         resepId: resepId,
+        resepIds: resepIds,
       );
 
       if (!createRes.success || createRes.data == null) {
