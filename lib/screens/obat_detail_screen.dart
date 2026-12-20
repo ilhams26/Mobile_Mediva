@@ -169,26 +169,79 @@ class ObatDetailScreen extends StatelessWidget {
             width: double.infinity,
             height: 50,
             child: obat.isObatKeras
-                ? ElevatedButton.icon(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => UploadResepScreen(
-                            obatId: obat.id.toString(),
-                            namaObat: obat.nama,
+                ? Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            try {
+                              await CartService.addToCart(obat);
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      "${obat.nama} masuk keranjang dalam kondisi terkunci. Unggah resep untuk validasi staf.",
+                                    ),
+                                    backgroundColor: Colors.orange.shade800,
+                                  ),
+                                );
+                              }
+                            } catch (e) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      "Gagal memasukkan ke keranjang",
+                                    ),
+                                    backgroundColor: Colors.red,
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                          icon: const Icon(Icons.lock_outline, size: 18),
+                          label: const Text(
+                            "Tambah Keranjang",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontWeight: FontWeight.bold),
                           ),
                         ),
-                      );
-                    },
-                    icon: const Icon(Icons.document_scanner),
-                    label: const Text(
-                      "Upload Resep untuk Beli",
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
                       ),
-                    ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: () async {
+                            await CartService.addToCart(obat);
+                            if (!context.mounted) return;
+                            final resepId = await Navigator.push<int?>(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) => UploadResepScreen(
+                                  obat: obat,
+                                  obatId: obat.id.toString(),
+                                  namaObat: obat.nama,
+                                  returnResepId: true,
+                                ),
+                              ),
+                            );
+                            if (resepId != null) {
+                              await CartService.ensureItemWithResep(
+                                obat,
+                                resepId,
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.document_scanner, size: 18),
+                          label: const Text(
+                            "Upload Resep",
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                    ],
                   )
                 : ElevatedButton.icon(
                     onPressed: () async {

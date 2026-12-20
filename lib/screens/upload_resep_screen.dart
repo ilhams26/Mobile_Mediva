@@ -1,9 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:image_picker/image_picker.dart';
+
+import '../models/medicine.dart';
 import '../services/api_service.dart';
+import '../services/cart_service.dart';
 
 class UploadResepScreen extends StatefulWidget {
+  final Medicine? obat;
   final String? obatId;
   final String? namaObat;
   final int? orderId;
@@ -11,6 +15,7 @@ class UploadResepScreen extends StatefulWidget {
 
   const UploadResepScreen({
     super.key,
+    this.obat,
     this.obatId,
     this.namaObat,
     this.orderId,
@@ -92,13 +97,36 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
     }
   }
 
+  int? get _resolvedObatId {
+    if (widget.obat != null) return widget.obat!.id;
+    if (widget.obatId != null) return int.tryParse(widget.obatId!);
+    return null;
+  }
+
+  String? get _resolvedNamaObat {
+    if (widget.namaObat != null && widget.namaObat!.isNotEmpty) {
+      return widget.namaObat;
+    }
+    return widget.obat?.nama;
+  }
+
   Future<void> _handleUpload() async {
     if (_imageBytes == null || _imageFilename == null) return;
+    final targetObatId = _resolvedObatId;
+    if (targetObatId == null) {
+      _showSnack(
+        'Produk obat keras tidak teridentifikasi. Silakan pilih obat dari katalog atau keranjang.',
+        Colors.red,
+      );
+      return;
+    }
+
     setState(() => _isUploading = true);
 
     final result = await ApiService.uploadPrescription(
       bytes: _imageBytes!,
       filename: _imageFilename!,
+      obatId: targetObatId,
       orderId: widget.orderId,
     );
 
@@ -110,9 +138,19 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
       final int? resepId = result.data?['id'] != null
           ? int.tryParse(result.data!['id'].toString())
           : null;
+
+      if (resepId != null) {
+        if (widget.obat != null) {
+          await CartService.ensureItemWithResep(widget.obat!, resepId);
+        } else {
+          await CartService.attachResepToItem(targetObatId, resepId);
+        }
+      }
+
+      if (!mounted) return;
       _showSnack(
         resepId != null
-            ? "Resep #$resepId berhasil dikirim! Menunggu validasi staf."
+            ? "Resep #$resepId berhasil dikirim! Produk berada di keranjang menunggu validasi staf."
             : result.message,
         Colors.green,
       );
@@ -139,8 +177,8 @@ class _UploadResepScreenState extends State<UploadResepScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              widget.namaObat != null && widget.namaObat!.isNotEmpty
-                  ? "Resep untuk: ${widget.namaObat}"
+              _resolvedNamaObat != null && _resolvedNamaObat!.isNotEmpty
+                  ? "Resep untuk: $_resolvedNamaObat"
                   : "Upload Foto Resep Dokter",
               style: TextStyle(
                 fontSize: 18,

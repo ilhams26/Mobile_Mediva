@@ -12,11 +12,14 @@ import '../utils/currency_formatter.dart';
 import '../widgets/ai_chat_bottom_sheet.dart';
 import '../widgets/mediva_robot_2d.dart';
 import '../widgets/shimmer_skeleton.dart';
+import 'cart_screen.dart';
 import 'notification_screen.dart';
 import 'obat_detail_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.onOpenCart});
+
+  final void Function({int? targetObatId, int? targetResepId})? onOpenCart;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -152,10 +155,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   await Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (context) => const NotificationScreen(),
+                      builder: (context) => NotificationScreen(
+                        onOpenCart: widget.onOpenCart,
+                      ),
                     ),
                   );
-                  _fetchData();
+                  if (mounted) {
+                    _fetchData();
+                  }
                 },
               ),
               if (unreadNotifCount > 0)
@@ -551,29 +558,67 @@ class _HomeScreenState extends State<HomeScreen> {
                                         child: ElevatedButton(
                                           onPressed: () async {
                                             if (obat.isObatKeras) {
-                                              ScaffoldMessenger.of(
-                                                context,
-                                              ).showSnackBar(
-                                                const SnackBar(
-                                                  content: Text(
-                                                    "Obat Keras! Wajib lampirkan resep di halaman detail.",
+                                              try {
+                                                await CartService.addToCart(
+                                                  obat,
+                                                );
+                                                if (!context.mounted) return;
+                                                final messenger =
+                                                    ScaffoldMessenger.of(
+                                                  context,
+                                                );
+                                                messenger.clearSnackBars();
+                                                messenger.showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(
+                                                      "${obat.nama} masuk keranjang dalam kondisi terkunci. Unggah resep agar divalidasi staf.",
+                                                    ),
+                                                    backgroundColor:
+                                                        Colors.orange.shade800,
+                                                    duration: const Duration(
+                                                      seconds: 3,
+                                                    ),
+                                                    action: SnackBarAction(
+                                                      label: 'Keranjang',
+                                                      textColor: Colors.white,
+                                                      onPressed: () {
+                                                        if (widget.onOpenCart !=
+                                                            null) {
+                                                          widget.onOpenCart!(
+                                                            targetObatId:
+                                                                obat.id,
+                                                          );
+                                                        } else {
+                                                          Navigator.push(
+                                                            context,
+                                                            MaterialPageRoute(
+                                                              builder: (_) =>
+                                                                  CartScreen(
+                                                                targetObatId:
+                                                                    obat.id,
+                                                              ),
+                                                            ),
+                                                          );
+                                                        }
+                                                      },
+                                                    ),
                                                   ),
-                                                  backgroundColor:
-                                                      Colors.orange,
-                                                  duration: Duration(
-                                                    seconds: 2,
-                                                  ),
-                                                ),
-                                              );
-                                              Navigator.push(
-                                                context,
-                                                MaterialPageRoute(
-                                                  builder: (context) =>
-                                                      ObatDetailScreen(
-                                                    obat: obat,
-                                                  ),
-                                                ),
-                                              );
+                                                );
+                                              } catch (e) {
+                                                if (context.mounted) {
+                                                  ScaffoldMessenger.of(
+                                                    context,
+                                                  ).showSnackBar(
+                                                    const SnackBar(
+                                                      content: Text(
+                                                        "Gagal masuk keranjang, coba lagi.",
+                                                      ),
+                                                      backgroundColor:
+                                                          Colors.red,
+                                                    ),
+                                                  );
+                                                }
+                                              }
                                             } else {
                                               try {
                                                 await CartService.addToCart(

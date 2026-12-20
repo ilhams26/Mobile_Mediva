@@ -15,13 +15,9 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   int _selectedIndex = 0;
-
-  final List<Widget> _pages = const [
-    HomeScreen(),
-    CartScreen(showBackButton: false),
-    OrderScreen(),
-    ProfileScreen(),
-  ];
+  int? _cartTargetObatId;
+  int? _cartTargetResepId;
+  int _cartSyncTrigger = 0;
 
   @override
   void initState() {
@@ -29,9 +25,23 @@ class _MainScreenState extends State<MainScreen> {
     CartService.getCart();
   }
 
+  void _openCart({int? targetObatId, int? targetResepId}) {
+    setState(() {
+      _selectedIndex = 1;
+      _cartTargetObatId = targetObatId;
+      _cartTargetResepId = targetResepId;
+      _cartSyncTrigger++;
+    });
+  }
+
   void _onItemTapped(int index) {
     setState(() {
       _selectedIndex = index;
+      if (index == 1) {
+        _cartTargetObatId = null;
+        _cartTargetResepId = null;
+        _cartSyncTrigger++;
+      }
     });
   }
 
@@ -72,12 +82,32 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
+  Widget _buildCurrentPage() {
+    switch (_selectedIndex) {
+      case 0:
+        return HomeScreen(onOpenCart: _openCart);
+      case 1:
+        return CartScreen(
+          showBackButton: false,
+          targetObatId: _cartTargetObatId,
+          targetResepId: _cartTargetResepId,
+          syncTrigger: _cartSyncTrigger,
+        );
+      case 2:
+        return const OrderScreen();
+      case 3:
+        return const ProfileScreen();
+      default:
+        return HomeScreen(onOpenCart: _openCart);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      body: _pages[_selectedIndex],
+      body: _buildCurrentPage(),
       bottomNavigationBar: ValueListenableBuilder<int>(
         valueListenable: CartService.cartCountNotifier,
         builder: (context, cartCount, _) {

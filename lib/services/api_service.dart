@@ -757,15 +757,24 @@ class ApiService {
     required List<Map<String, dynamic>> items,
     required String metodePembayaran,
     int? resepId,
+    List<int>? resepIds,
   }) async {
     try {
+      final normalizedResepIds = (resepIds ?? const <int>[])
+          .where((id) => id > 0)
+          .toSet()
+          .toList();
+      final effectiveResepId = resepId ??
+          (normalizedResepIds.isNotEmpty ? normalizedResepIds.first : null);
+
       final response = await HttpClient.postJson(
         '/orders',
         body: {
           'items': items,
           'metode_pembayaran': metodePembayaran,
           'order_source': 'mobile',
-          if (resepId != null) 'resep_id': resepId,
+          if (effectiveResepId != null) 'resep_id': effectiveResepId,
+          if (normalizedResepIds.isNotEmpty) 'resep_ids': normalizedResepIds,
         },
       );
 
@@ -875,30 +884,39 @@ class ApiService {
 
   // ── Prescription ──────────────────────────────────────────────────────
 
-  /// Upload foto resep dokter (`POST /api/resep`, field multipart `foto_resep`).
+  /// Upload foto resep dokter (`POST /api/resep`, field multipart `foto_resep` + `obat_id`).
   /// Mendukung upload berbasis bytes (Android, iOS, & Flutter Web) maupun path file.
   /// Mengembalikan `ApiResult` dengan `data['id']` (`resep_id`) jika berhasil.
   static Future<ApiResult> uploadPrescription({
     List<int>? bytes,
     String? filename,
     String? filePath,
+    int? obatId,
     int? orderId,
   }) async {
     try {
-      final fields = orderId != null ? {'order_id': orderId.toString()} : null;
+      final fields = <String, String>{};
+      if (obatId != null) {
+        fields['obat_id'] = obatId.toString();
+      }
+      if (orderId != null) {
+        fields['order_id'] = orderId.toString();
+      }
+      final effectiveFields = fields.isNotEmpty ? fields : null;
+
       final response = (bytes != null && filename != null)
           ? await HttpClient.uploadBytes(
               '/resep',
               fileField: 'foto_resep',
               bytes: bytes,
               filename: filename,
-              fields: fields,
+              fields: effectiveFields,
             )
           : await HttpClient.uploadFile(
               '/resep',
               fileField: 'foto_resep',
               filePath: filePath!,
-              fields: fields,
+              fields: effectiveFields,
             );
 
       final body = _decodeMap(response.body);
@@ -932,9 +950,20 @@ class ApiService {
   }
 
   /// Ambil daftar resep milik pembeli (`GET /api/resep`).
-  static Future<List<ResepItem>> getReseps() async {
+  static Future<List<ResepItem>> getReseps({
+    int? obatId,
+    String? status,
+  }) async {
     try {
-      final response = await HttpClient.get('/resep');
+      final queryParams = <String, String>{'per_page': '100'};
+      if (obatId != null) {
+        queryParams['obat_id'] = obatId.toString();
+      }
+      if (status != null && status.isNotEmpty) {
+        queryParams['status'] = status;
+      }
+
+      final response = await HttpClient.get('/resep', queryParams: queryParams);
 
       if (response.statusCode == 200) {
         final body = _decodeMap(response.body);
@@ -956,6 +985,25 @@ class ApiService {
     } catch (e) {
       debugPrint('Error Fetch Reseps: $e');
       return [];
+    }
+  }
+
+  /// Ambil detail satu resep milik pembeli dari Backend (`GET /api/resep/{id}`).
+  /// Digunakan untuk verifikasi status persetujuan terbaru sebelum membuka kunci produk.
+  static Future<ResepItem?> getResepById(int resepId) async {
+    try {
+      final response = await HttpClient.get('/resep/$resepId');
+      if (response.statusCode == 200) {
+        final body = _decodeMap(response.body);
+        final dynamic dataNode = body['data'];
+        if (dataNode is Map<String, dynamic>) {
+          return ResepItem.fromJson(dataNode);
+        }
+      }
+      return null;
+    } catch (e) {
+      debugPrint('Error Fetch Resep Detail: $e');
+      return null;
     }
   }
 

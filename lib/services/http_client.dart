@@ -8,6 +8,9 @@ import '../config/api_config.dart';
 class HttpClient {
   HttpClient._();
 
+  /// Client opsional untuk pengujian (mis. `MockClient`). Null pada runtime produksi.
+  static http.Client? clientOverride;
+
   static Future<String?> _getToken() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString(ApiConfig.tokenKey);
@@ -31,7 +34,6 @@ class HttpClient {
   }) async {
     final headers = <String, String>{
       'Accept': 'application/json',
-      'ngrok-skip-browser-warning': 'true',
     };
 
     if (jsonContent) {
@@ -60,7 +62,39 @@ class HttpClient {
       '${ApiConfig.baseUrl}$endpoint',
     ).replace(queryParameters: queryParams);
     final headers = await _buildHeaders(authenticated: authenticated);
-    return http.get(uri, headers: headers);
+    return clientOverride != null
+        ? clientOverride!.get(uri, headers: headers)
+        : http.get(uri, headers: headers);
+  }
+
+  /// HTTP GET biner dengan header Authorization Bearer Token (untuk foto resep terproteksi).
+  static Future<http.Response> getBinary(
+    String urlOrEndpoint, {
+    http.Client? client,
+  }) async {
+    final uri = (urlOrEndpoint.startsWith('http://') ||
+            urlOrEndpoint.startsWith('https://'))
+        ? Uri.parse(urlOrEndpoint)
+        : Uri.parse('${ApiConfig.baseUrl}$urlOrEndpoint');
+    final token = await _getToken();
+    final headers = <String, String>{
+      'Accept': 'image/jpeg, image/png, */*',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+
+    if (client != null) {
+      return client.get(uri, headers: headers);
+    }
+    if (clientOverride != null) {
+      return clientOverride!.get(uri, headers: headers);
+    }
+
+    final activeClient = http.Client();
+    try {
+      return await activeClient.get(uri, headers: headers);
+    } finally {
+      activeClient.close();
+    }
   }
 
   /// HTTP POST request dengan body form-data.
@@ -71,7 +105,9 @@ class HttpClient {
   }) async {
     final uri = Uri.parse('${ApiConfig.baseUrl}$endpoint');
     final headers = await _buildHeaders(authenticated: authenticated);
-    return http.post(uri, headers: headers, body: body);
+    return clientOverride != null
+        ? clientOverride!.post(uri, headers: headers, body: body)
+        : http.post(uri, headers: headers, body: body);
   }
 
   /// HTTP POST request dengan body JSON.
@@ -85,7 +121,10 @@ class HttpClient {
       authenticated: authenticated,
       jsonContent: true,
     );
-    return http.post(uri, headers: headers, body: json.encode(body));
+    final encoded = json.encode(body);
+    return clientOverride != null
+        ? clientOverride!.post(uri, headers: headers, body: encoded)
+        : http.post(uri, headers: headers, body: encoded);
   }
 
   /// HTTP PUT request dengan body form-data.
@@ -96,7 +135,9 @@ class HttpClient {
   }) async {
     final uri = Uri.parse('${ApiConfig.baseUrl}$endpoint');
     final headers = await _buildHeaders(authenticated: authenticated);
-    return http.put(uri, headers: headers, body: body);
+    return clientOverride != null
+        ? clientOverride!.put(uri, headers: headers, body: body)
+        : http.put(uri, headers: headers, body: body);
   }
 
   /// HTTP PUT request dengan body JSON.
@@ -110,7 +151,10 @@ class HttpClient {
       authenticated: authenticated,
       jsonContent: true,
     );
-    return http.put(uri, headers: headers, body: json.encode(body));
+    final encoded = json.encode(body);
+    return clientOverride != null
+        ? clientOverride!.put(uri, headers: headers, body: encoded)
+        : http.put(uri, headers: headers, body: encoded);
   }
 
   /// HTTP PATCH request.
@@ -121,7 +165,9 @@ class HttpClient {
   }) async {
     final uri = Uri.parse('${ApiConfig.baseUrl}$endpoint');
     final headers = await _buildHeaders(authenticated: authenticated);
-    return http.patch(uri, headers: headers, body: body);
+    return clientOverride != null
+        ? clientOverride!.patch(uri, headers: headers, body: body)
+        : http.patch(uri, headers: headers, body: body);
   }
 
   /// HTTP DELETE request.
@@ -131,7 +177,9 @@ class HttpClient {
   }) async {
     final uri = Uri.parse('${ApiConfig.baseUrl}$endpoint');
     final headers = await _buildHeaders(authenticated: authenticated);
-    return http.delete(uri, headers: headers);
+    return clientOverride != null
+        ? clientOverride!.delete(uri, headers: headers)
+        : http.delete(uri, headers: headers);
   }
 
   /// HTTP Multipart POST untuk upload file berbasis path (mobile/desktop).
@@ -146,7 +194,6 @@ class HttpClient {
 
     final request = http.MultipartRequest('POST', uri);
     request.headers['Accept'] = 'application/json';
-    request.headers['ngrok-skip-browser-warning'] = 'true';
     if (token != null) {
       request.headers['Authorization'] = 'Bearer $token';
     }
@@ -157,7 +204,9 @@ class HttpClient {
 
     request.files.add(await http.MultipartFile.fromPath(fileField, filePath));
 
-    final streamedResponse = await request.send();
+    final streamedResponse = clientOverride != null
+        ? await clientOverride!.send(request)
+        : await request.send();
     return http.Response.fromStream(streamedResponse);
   }
 
@@ -174,7 +223,6 @@ class HttpClient {
 
     final request = http.MultipartRequest('POST', uri);
     request.headers['Accept'] = 'application/json';
-    request.headers['ngrok-skip-browser-warning'] = 'true';
     if (token != null) {
       request.headers['Authorization'] = 'Bearer $token';
     }
@@ -187,7 +235,9 @@ class HttpClient {
       http.MultipartFile.fromBytes(fileField, bytes, filename: filename),
     );
 
-    final streamedResponse = await request.send();
+    final streamedResponse = clientOverride != null
+        ? await clientOverride!.send(request)
+        : await request.send();
     return http.Response.fromStream(streamedResponse);
   }
 }

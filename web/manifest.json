@@ -1,11 +1,11 @@
 {
-    "name": "kinara_pharma",
-    "short_name": "kinara_pharma",
+    "name": "Mediva",
+    "short_name": "Mediva",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "Mediva - Smart Medicine Platform",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
