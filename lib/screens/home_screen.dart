@@ -6,9 +6,11 @@ import '../config/api_config.dart';
 import '../config/app_theme.dart';
 import '../models/medicine.dart';
 import '../models/medicine_category.dart';
+import '../models/paginated_medicines.dart';
 import '../services/ai_chat_service.dart';
 import '../services/api_service.dart';
 import '../services/cart_service.dart';
+import '../services/home_cache_service.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/ai_chat_bottom_sheet.dart';
 import '../widgets/auto_scroll_recommendations.dart';
@@ -19,9 +21,14 @@ import 'notification_screen.dart';
 import 'obat_detail_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.onOpenCart});
+  const HomeScreen({
+    super.key,
+    this.onOpenCart,
+    this.isActive = true,
+  });
 
   final void Function({int? targetObatId, int? targetResepId})? onOpenCart;
+  final bool isActive;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -29,27 +36,37 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen>
     with SingleTickerProviderStateMixin {
+  static const int _catalogPerPage = 12;
+
   List<Medicine> medicines = [];
   List<Medicine> recommendations = [];
   List<MedicineCategory> categories = [];
   bool _isInitialLoading = true;
   bool _isCatalogLoading = true;
+  bool _isLoadingMore = false;
   bool _hasLoadedProfile = false;
+  int _currentPage = 1;
+  int _lastPage = 1;
+  int _totalProducts = 0;
+  int _catalogRequestId = 0;
   int unreadNotifCount = 0;
 
   String? currentSearch;
   int? currentKategoriId;
   String namaUser = "Pengguna";
 
+  final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   bool _isSearchHovered = false;
   bool _isSearchFocused = false;
   Timer? _searchDebounce;
 
-  /// Satu AnimationController bersama (tiap 3 detik) untuk seluruh kartu katalog
-  /// agar jauh lebih ringan di Chrome & perangkat mobile.
+  /// Satu AnimationController bersama (tiap 3 detik) untuk seluruh kartu katalog;
+  /// otomatis dijeda saat tab Beranda tidak aktif agar hemat CPU & baterai.
   late final AnimationController _catalogShimmerController;
+
+  bool get _hasMorePages => _currentPage < _lastPage;
 
   String _timeGreeting() {
     final hour = DateTime.now().hour;
@@ -70,15 +87,40 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  void _syncShimmerTicker() {
+    if (widget.isActive) {
+      if (!_catalogShimmerController.isAnimating) {
+        _catalogShimmerController.repeat();
+      }
+    } else {
+      if (_catalogShimmerController.isAnimating) {
+        _catalogShimmerController.stop();
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _catalogShimmerController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 3),
-    )..repeat();
+    );
+    _syncShimmerTicker();
     _searchFocusNode.addListener(_onSearchFocusChanged);
-    _fetchData();
+    _scrollController.addListener(_onScroll);
+    _loadHomeData();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActive != widget.isActive) {
+      _syncShimmerTicker();
+      if (widget.isActive) {
+        _loadHomeData(force: false);
+      }
+    }
   }
 
   void _onSearchFocusChanged() {
@@ -88,10 +130,21 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    if (_isCatalogLoading || _isLoadingMore || !_hasMorePages) return;
+    final position = _scrollController.position;
+    if (position.pixels >= position.maxScrollExtent - 280) {
+      _loadNextPage();
+    }
+  }
+
   @override
   void dispose() {
     _catalogShimmerController.dispose();
     _searchDebounce?.cancel();
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
     _searchFocusNode.removeListener(_onSearchFocusChanged);
     _searchFocusNode.dispose();
     _searchController.dispose();
@@ -108,52 +161,228 @@ class _HomeScreenState extends State<HomeScreen>
     });
   }
 
-  Future<void> _fetchCatalogOnly() async {
-    if (!mounted) return;
-    setState(() => _isCatalogLoading = true);
-    final data = await ApiService.getMedicines(
-      search: currentSearch,
-      kategoriId: currentKategoriId,
-    );
-    if (!mounted) return;
-    setState(() {
-      medicines = data;
-      _isCatalogLoading = false;
-    });
+  void _applyCatalogState(PaginatedMedicines pageData) {
+    medicines = List<Medicine>.from(pageData.items);
+    _currentPage = pageData.currentPage;
+    _lastPage = pageData.lastPage;
+    _totalProducts = pageData.total;
   }
 
-  Future<void> _fetchData({bool reloadCategories = true}) async {
-    setState(() {
-      _isCatalogLoading = true;
-      if (reloadCategories) {
-        _isInitialLoading = true;
+  Future<void> _fetchCatalogOnly({bool force = false}) async {
+    if (!mounted) return;
+    final cache = HomeCacheService.instance;
+    final int? targetKategori = currentKategoriId;
+    final String? targetSearch = currentSearch;
+    final int requestId = ++_catalogRequestId;
+
+    if (!force) {
+      final fresh = cache.getFreshCatalog(
+        kategoriId: targetKategori,
+        search: targetSearch,
+      );
+      if (fresh != null) {
+        setState(() {
+          _applyCatalogState(fresh);
+          _isCatalogLoading = false;
+          _isLoadingMore = false;
+        });
+        return;
       }
-    });
-    final unreadCount = await ApiService.getUnreadNotificationCount();
-    final profileData = await ApiService.getProfile();
-    final categoryData = (reloadCategories || categories.isEmpty)
-        ? await ApiService.getCategories()
-        : categories;
-    final recommendationData = (reloadCategories || recommendations.isEmpty)
-        ? await ApiService.getRecommendations(limit: 10)
-        : recommendations;
-    final data = await ApiService.getMedicines(
-      search: currentSearch,
-      kategoriId: currentKategoriId,
+
+      final stale = cache.getStaleCatalog(
+        kategoriId: targetKategori,
+        search: targetSearch,
+      );
+      if (stale != null) {
+        setState(() {
+          _applyCatalogState(stale);
+          _isCatalogLoading = false;
+          _isLoadingMore = false;
+        });
+      } else {
+        setState(() {
+          _isCatalogLoading = true;
+          _isLoadingMore = false;
+        });
+      }
+    } else {
+      setState(() {
+        _isCatalogLoading = true;
+        _isLoadingMore = false;
+      });
+    }
+
+    final pageData = await ApiService.getMedicinesPage(
+      search: targetSearch,
+      kategoriId: targetKategori,
+      page: 1,
+      perPage: _catalogPerPage,
     );
+
+    if (!mounted || requestId != _catalogRequestId) return;
+
+    if (pageData != null) {
+      cache.setCatalog(
+        pageData,
+        kategoriId: targetKategori,
+        search: targetSearch,
+      );
+      setState(() {
+        _applyCatalogState(pageData);
+        _isCatalogLoading = false;
+        _isLoadingMore = false;
+      });
+    } else {
+      setState(() {
+        _isCatalogLoading = false;
+        _isLoadingMore = false;
+      });
+    }
+  }
+
+  Future<void> _loadNextPage() async {
+    if (_isLoadingMore || _isCatalogLoading || !_hasMorePages) return;
+    final int requestId = _catalogRequestId;
+    final int nextPage = _currentPage + 1;
+    final int? targetKategori = currentKategoriId;
+    final String? targetSearch = currentSearch;
+
+    setState(() => _isLoadingMore = true);
+
+    final pageData = await ApiService.getMedicinesPage(
+      search: targetSearch,
+      kategoriId: targetKategori,
+      page: nextPage,
+      perPage: _catalogPerPage,
+    );
+
+    if (!mounted || requestId != _catalogRequestId) return;
+
+    if (pageData != null) {
+      final existingIds = medicines.map((m) => m.id).toSet();
+      final merged = List<Medicine>.from(medicines);
+      for (final item in pageData.items) {
+        if (existingIds.add(item.id)) {
+          merged.add(item);
+        }
+      }
+      final combined = PaginatedMedicines(
+        items: merged,
+        currentPage: pageData.currentPage,
+        lastPage: pageData.lastPage,
+        total: pageData.total,
+      );
+      HomeCacheService.instance.setCatalog(
+        combined,
+        kategoriId: targetKategori,
+        search: targetSearch,
+      );
+      setState(() {
+        _applyCatalogState(combined);
+        _isLoadingMore = false;
+      });
+    } else {
+      setState(() => _isLoadingMore = false);
+    }
+  }
+
+  Future<void> _loadHomeData({bool force = false}) async {
+    final cache = HomeCacheService.instance;
+    final cachedMeta = force ? null : cache.getStaleUserMeta();
+    final cachedCategories = force ? null : cache.getStaleCategories();
+    final cachedRecommendations =
+        force ? null : cache.getStaleRecommendations();
+
+    final needMeta = force || cache.getFreshUserMeta() == null;
+    final needCategories = force || cache.getFreshCategories() == null;
+    final needRecommendations =
+        force || cache.getFreshRecommendations() == null;
+
+    if (mounted) {
+      setState(() {
+        if (cachedMeta != null) {
+          if (cachedMeta.username != null && cachedMeta.username!.isNotEmpty) {
+            namaUser = cachedMeta.username!;
+            _hasLoadedProfile = true;
+          }
+          unreadNotifCount = cachedMeta.unreadNotifCount;
+        }
+        if (cachedCategories != null) {
+          categories = cachedCategories;
+        }
+        if (cachedRecommendations != null) {
+          recommendations = cachedRecommendations;
+        }
+        _isInitialLoading = force ||
+            (cachedCategories == null && cachedRecommendations == null);
+      });
+    }
+
+    final List<Future<void>> tasks = [];
+
+    if (needMeta) {
+      tasks.add(() async {
+        final results = await Future.wait<dynamic>([
+          ApiService.getUnreadNotificationCount(),
+          _hasLoadedProfile && !force
+              ? Future<dynamic>.value(null)
+              : ApiService.getProfile(),
+        ]);
+        final int newUnread = results[0] as int;
+        final profile = results[1];
+        final String? newName = profile?.username?.toString();
+        cache.setUserMeta(
+          username: newName ?? ( _hasLoadedProfile ? namaUser : null),
+          unreadNotifCount: newUnread,
+        );
+        if (!mounted) return;
+        setState(() {
+          if (newName != null && newName.isNotEmpty) {
+            namaUser = newName;
+            _hasLoadedProfile = true;
+          }
+          unreadNotifCount = newUnread;
+        });
+      }());
+    }
+
+    if (needCategories) {
+      tasks.add(() async {
+        final categoryData = await ApiService.getCategories();
+        if (categoryData.isNotEmpty) {
+          cache.setCategories(categoryData);
+        }
+        if (!mounted) return;
+        setState(() {
+          if (categoryData.isNotEmpty) {
+            categories = categoryData;
+          }
+        });
+      }());
+    }
+
+    if (needRecommendations) {
+      tasks.add(() async {
+        final recData = await ApiService.getRecommendations(limit: 10);
+        if (recData.isNotEmpty) {
+          cache.setRecommendations(recData);
+        }
+        if (!mounted) return;
+        setState(() {
+          if (recData.isNotEmpty) {
+            recommendations = recData;
+          }
+        });
+      }());
+    }
+
+    tasks.add(_fetchCatalogOnly(force: force));
+
+    await Future.wait(tasks);
 
     if (!mounted) return;
     setState(() {
-      if (profileData != null) {
-        namaUser = profileData.username;
-        _hasLoadedProfile = true;
-      }
-      categories = categoryData;
-      recommendations = recommendationData;
-      medicines = data;
-      unreadNotifCount = unreadCount;
       _isInitialLoading = false;
-      _isCatalogLoading = false;
     });
   }
 
@@ -262,7 +491,7 @@ class _HomeScreenState extends State<HomeScreen>
                     ),
                   );
                   if (mounted) {
-                    _fetchData();
+                    _loadHomeData(force: true);
                   }
                 },
               ),
@@ -292,198 +521,239 @@ class _HomeScreenState extends State<HomeScreen>
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: _fetchData,
-        child: SingleChildScrollView(
+        onRefresh: () => _loadHomeData(force: true),
+        child: CustomScrollView(
+          controller: _scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 1. SAPAAN RINGKAS SATU BARIS
-              _isInitialLoading && !_hasLoadedProfile
-                  ? const HomeGreetingSkeleton()
-                  : Text(
-                      '${_timeGreeting()} $namaUser',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-              const SizedBox(height: 14),
-
-              // 2. PENCARIAN OBAT
-              _buildSearchBar(colorScheme, isDark),
-
-              const SizedBox(height: 22),
-
-              // 3. REKOMENDASI UNTUKMU (BERGESER TIAP 3 DETIK)
-              const Text(
-                'Rekomendasi Untukmu',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: 186,
-                child: Builder(
-                  builder: (context) {
-                    if (_isInitialLoading) {
-                      return const HomeRecommendationSkeleton();
-                    }
-                    final displayedRecommendations = recommendations.isNotEmpty
-                        ? recommendations
-                        : medicines.take(6).toList();
-                    return AutoScrollRecommendations(
-                      items: displayedRecommendations,
-                      onTapMedicine: (obat, heroTag) => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => ObatDetailScreen(
-                            obat: obat,
-                            heroTag: heroTag,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-
-              const SizedBox(height: 22),
-
-              // 4. KATEGORI (TANPA IKON KIRI, BISA DI-SCROLL / DRAG MOUSE & SENTUH)
-              const Text(
-                'Kategori',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                height: 42,
-                child: _isInitialLoading && categories.isEmpty
-                    ? const HomeCategorySkeleton()
-                    : ListView(
-                        scrollDirection: Axis.horizontal,
-                        physics: const BouncingScrollPhysics(
-                          parent: AlwaysScrollableScrollPhysics(),
-                        ),
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        children: [
-                          _buildCategoryChip(
-                            'Semua',
-                            null,
-                            colorScheme,
-                            isDark,
-                          ),
-                          ...categories.map(
-                            (kategori) => _buildCategoryChip(
-                              kategori.nama,
-                              kategori.id,
-                              colorScheme,
-                              isDark,
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 1. SAPAAN RINGKAS SATU BARIS
+                    _isInitialLoading && !_hasLoadedProfile
+                        ? const HomeGreetingSkeleton()
+                        : Text(
+                            '${_timeGreeting()} $namaUser',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 21,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: -0.2,
                             ),
                           ),
-                        ],
+                    const SizedBox(height: 14),
+
+                    // 2. PENCARIAN OBAT
+                    _buildSearchBar(colorScheme, isDark),
+
+                    const SizedBox(height: 22),
+
+                    // 3. REKOMENDASI UNTUKMU (dijeda saat tab Beranda tidak aktif)
+                    const Text(
+                      'Rekomendasi Untukmu',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
                       ),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 186,
+                      child: Builder(
+                        builder: (context) {
+                          if (_isInitialLoading && recommendations.isEmpty) {
+                            return const HomeRecommendationSkeleton();
+                          }
+                          final displayedRecommendations =
+                              recommendations.isNotEmpty
+                                  ? recommendations
+                                  : medicines.take(6).toList();
+                          return TickerMode(
+                            enabled: widget.isActive,
+                            child: AutoScrollRecommendations(
+                              items: displayedRecommendations,
+                              onTapMedicine: (obat, heroTag) => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => ObatDetailScreen(
+                                    obat: obat,
+                                    heroTag: heroTag,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+
+                    const SizedBox(height: 22),
+
+                    // 4. KATEGORI (TANPA IKON KIRI, BISA DI-SCROLL / DRAG MOUSE & SENTUH)
+                    const Text(
+                      'Kategori',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 42,
+                      child: _isInitialLoading && categories.isEmpty
+                          ? const HomeCategorySkeleton()
+                          : ListView(
+                              scrollDirection: Axis.horizontal,
+                              physics: const BouncingScrollPhysics(
+                                parent: AlwaysScrollableScrollPhysics(),
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              children: [
+                                _buildCategoryChip(
+                                  'Semua',
+                                  null,
+                                  colorScheme,
+                                  isDark,
+                                ),
+                                ...categories.map(
+                                  (kategori) => _buildCategoryChip(
+                                    kategori.nama,
+                                    kategori.id,
+                                    colorScheme,
+                                    isDark,
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+
+                    const SizedBox(height: 22),
+
+                    // 5. HEADER KATALOG OBAT
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Katalog Obat',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        if (!_isCatalogLoading)
+                          Text(
+                            '$_totalProducts produk',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color:
+                                  colorScheme.onSurface.withValues(alpha: 0.58),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ),
               ),
+            ),
 
-              const SizedBox(height: 22),
-
-              // 5. KATALOG OBAT DENGAN SHIMMER RINGAN TIAP 3 DETIK & BADGE K
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Katalog Obat',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.bold,
+            // 6. KATALOG OBAT LAZY-LOADED (SliverGrid viewport recycling)
+            if (_isCatalogLoading)
+              const SliverPadding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 92),
+                sliver: SliverToBoxAdapter(
+                  child: HomeCatalogGridSkeleton(),
+                ),
+              )
+            else if (medicines.isEmpty)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 92),
+                sliver: SliverToBoxAdapter(
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 36,
+                      horizontal: 20,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: colorScheme.outline.withValues(alpha: 0.16),
+                      ),
+                    ),
+                    child: Column(
+                      children: [
+                        Icon(
+                          Icons.search_off_rounded,
+                          size: 42,
+                          color: colorScheme.primary.withValues(alpha: 0.45),
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          'Obat tidak ditemukan',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Coba kata kunci lain atau pilih kategori Semua.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color:
+                                colorScheme.onSurface.withValues(alpha: 0.6),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  if (!_isCatalogLoading)
-                    Text(
-                      '${medicines.length} produk',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: colorScheme.onSurface.withValues(alpha: 0.58),
-                      ),
+                ),
+              )
+            else ...[
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverGrid(
+                  gridDelegate:
+                      const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    crossAxisSpacing: 12,
+                    mainAxisSpacing: 12,
+                    childAspectRatio: 0.63,
+                  ),
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) => _buildCatalogCard(
+                      obat: medicines[index],
+                      colorScheme: colorScheme,
+                      isDark: isDark,
                     ),
-                ],
+                    childCount: medicines.length,
+                  ),
+                ),
               ),
-              const SizedBox(height: 12),
-              _isCatalogLoading
-                  ? const HomeCatalogGridSkeleton()
-                  : medicines.isEmpty
-                      ? Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            vertical: 36,
-                            horizontal: 20,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colorScheme.surface,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: colorScheme.outline.withValues(alpha: 0.16),
-                            ),
-                          ),
-                          child: Column(
-                            children: [
-                              Icon(
-                                Icons.search_off_rounded,
-                                size: 42,
-                                color: colorScheme.primary.withValues(alpha: 0.45),
-                              ),
-                              const SizedBox(height: 10),
-                              const Text(
-                                'Obat tidak ditemukan',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 15,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Coba kata kunci lain atau pilih kategori Semua.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: colorScheme.onSurface
-                                      .withValues(alpha: 0.6),
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      : GridView.builder(
-                          physics: const NeverScrollableScrollPhysics(),
-                          shrinkWrap: true,
-                          itemCount: medicines.length,
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            crossAxisSpacing: 12,
-                            mainAxisSpacing: 12,
-                            childAspectRatio: 0.63,
-                          ),
-                          itemBuilder: (context, index) {
-                            return _buildCatalogCard(
-                              obat: medicines[index],
-                              colorScheme: colorScheme,
-                              isDark: isDark,
-                            );
-                          },
-                        ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
+                  child: Center(
+                    child: _isLoadingMore
+                        ? const SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(strokeWidth: 2.4),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ),
+              ),
             ],
-          ),
+          ],
         ),
       ),
       floatingActionButton: ListenableBuilder(
@@ -633,9 +903,11 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
         borderRadius: BorderRadius.circular(14),
-        child: CatalogCardShimmerOverlay(
-          animation: _catalogShimmerController,
-          child: Ink(
+        child: TickerMode(
+          enabled: widget.isActive,
+          child: CatalogCardShimmerOverlay(
+            animation: _catalogShimmerController,
+            child: Ink(
             decoration: BoxDecoration(
               color: colorScheme.surface,
               borderRadius: BorderRadius.circular(14),
@@ -673,6 +945,8 @@ class _HomeScreenState extends State<HomeScreen>
                                   headers: ApiConfig.imageHeaders,
                                   width: double.infinity,
                                   fit: BoxFit.cover,
+                                  cacheWidth: 400,
+                                  filterQuality: FilterQuality.medium,
                                   loadingBuilder: (
                                     context,
                                     child,
@@ -825,6 +1099,7 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         ),
       ),
+      ),
     );
   }
 
@@ -845,7 +1120,7 @@ class _HomeScreenState extends State<HomeScreen>
             setState(() {
               currentKategoriId = kategoriId;
             });
-            _fetchData(reloadCategories: false);
+            _fetchCatalogOnly();
           },
           borderRadius: BorderRadius.circular(22),
           child: AnimatedContainer(

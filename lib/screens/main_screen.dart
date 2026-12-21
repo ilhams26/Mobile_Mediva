@@ -18,6 +18,7 @@ class _MainScreenState extends State<MainScreen> {
   int? _cartTargetObatId;
   int? _cartTargetResepId;
   int _cartSyncTrigger = 0;
+  final Set<int> _visitedTabs = {0};
 
   @override
   void initState() {
@@ -27,6 +28,7 @@ class _MainScreenState extends State<MainScreen> {
 
   void _openCart({int? targetObatId, int? targetResepId}) {
     setState(() {
+      _visitedTabs.add(1);
       _selectedIndex = 1;
       _cartTargetObatId = targetObatId;
       _cartTargetResepId = targetResepId;
@@ -36,6 +38,7 @@ class _MainScreenState extends State<MainScreen> {
 
   void _onItemTapped(int index) {
     setState(() {
+      _visitedTabs.add(index);
       _selectedIndex = index;
       if (index == 1) {
         _cartTargetObatId = null;
@@ -86,68 +89,47 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
-  Widget _buildCurrentPage() {
-    switch (_selectedIndex) {
+  Widget _buildTabContent(int index) {
+    if (!_visitedTabs.contains(index)) {
+      return const SizedBox.shrink();
+    }
+    switch (index) {
       case 0:
-        return KeyedSubtree(
-          key: const ValueKey<int>(0),
-          child: HomeScreen(onOpenCart: _openCart),
+        return HomeScreen(
+          onOpenCart: _openCart,
+          isActive: _selectedIndex == 0,
         );
       case 1:
-        return KeyedSubtree(
-          key: const ValueKey<int>(1),
-          child: CartScreen(
-            showBackButton: false,
-            targetObatId: _cartTargetObatId,
-            targetResepId: _cartTargetResepId,
-            syncTrigger: _cartSyncTrigger,
-            onExploreMedicines: () => _onItemTapped(0),
-          ),
+        return CartScreen(
+          showBackButton: false,
+          targetObatId: _cartTargetObatId,
+          targetResepId: _cartTargetResepId,
+          syncTrigger: _cartSyncTrigger,
+          onExploreMedicines: () => _onItemTapped(0),
         );
       case 2:
-        return KeyedSubtree(
-          key: const ValueKey<int>(2),
-          child: OrderScreen(onExploreMedicines: () => _onItemTapped(0)),
-        );
+        return OrderScreen(onExploreMedicines: () => _onItemTapped(0));
       case 3:
-        return KeyedSubtree(
-          key: const ValueKey<int>(3),
-          child: ProfileScreen(onOpenOrders: () => _onItemTapped(2)),
-        );
+        return ProfileScreen(onOpenOrders: () => _onItemTapped(2));
       default:
-        return KeyedSubtree(
-          key: const ValueKey<int>(0),
-          child: HomeScreen(onOpenCart: _openCart),
-        );
+        return const SizedBox.shrink();
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
 
     return Scaffold(
-      body: reducedMotion
-          ? _buildCurrentPage()
-          : AnimatedSwitcher(
-              duration: const Duration(milliseconds: 220),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              transitionBuilder: (child, animation) {
-                return FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0, 0.02),
-                      end: Offset.zero,
-                    ).animate(animation),
-                    child: child,
-                  ),
-                );
-              },
-              child: _buildCurrentPage(),
-            ),
+      body: IndexedStack(
+        index: _selectedIndex,
+        children: [
+          _buildTabContent(0),
+          _buildTabContent(1),
+          _buildTabContent(2),
+          _buildTabContent(3),
+        ],
+      ),
       bottomNavigationBar: ValueListenableBuilder<int>(
         valueListenable: CartService.cartCountNotifier,
         builder: (context, cartCount, _) {

@@ -9,10 +9,12 @@ import '../models/medicine.dart';
 import '../models/medicine_category.dart';
 import '../models/notification_item.dart';
 import '../models/order.dart';
+import '../models/paginated_medicines.dart';
 import '../models/resep_item.dart';
 import '../models/user_profile.dart';
 import '../utils/error_message_helper.dart';
 import 'ai_chat_service.dart';
+import 'home_cache_service.dart';
 import 'http_client.dart';
 
 class ApiService {
@@ -104,6 +106,7 @@ class ApiService {
           );
         }
 
+        HomeCacheService.instance.clearAll();
         await HttpClient.saveToken(token);
 
         return LoginResult(
@@ -223,6 +226,7 @@ class ApiService {
       if (response.statusCode == 200) {
         final token = payload['token']?.toString();
         if (token != null && token.isNotEmpty) {
+          HomeCacheService.instance.clearAll();
           await HttpClient.saveToken(token);
         }
         return ApiResult(
@@ -432,6 +436,7 @@ class ApiService {
     } finally {
       await HttpClient.clearToken();
       AiChatService.instance.clearSession();
+      HomeCacheService.instance.clearAll();
     }
   }
 
@@ -588,14 +593,17 @@ class ApiService {
     }
   }
 
-  /// Ambil daftar obat publik dengan filter opsional.
-  static Future<List<Medicine>> getMedicines({
+  /// Ambil katalog obat publik secara paginated (mendukung lazy loading).
+  /// Mengembalikan `null` jika request gagal (berbeda dengan hasil kosong valid).
+  static Future<PaginatedMedicines?> getMedicinesPage({
     String? search,
     int? kategoriId,
-    int perPage = 50,
+    int page = 1,
+    int perPage = 12,
   }) async {
     try {
       final queryParams = <String, String>{
+        'page': page.toString(),
         'per_page': perPage.toString(),
       };
       if (search != null && search.trim().isNotEmpty) {
@@ -615,23 +623,58 @@ class ApiService {
         final Map<String, dynamic> body = _decodeMap(response.body);
         final dynamic dataNode = body['data'];
         final List<dynamic> rawList;
+        Map<String, dynamic>? pagination;
         if (dataNode is Map<String, dynamic>) {
           rawList = (dataNode['data'] as List<dynamic>?) ?? [];
+          if (dataNode['pagination'] is Map<String, dynamic>) {
+            pagination = dataNode['pagination'] as Map<String, dynamic>;
+          }
         } else if (dataNode is List<dynamic>) {
           rawList = dataNode;
         } else {
           rawList = [];
         }
-        return rawList
+
+        final items = rawList
             .whereType<Map<String, dynamic>>()
             .map(Medicine.fromJson)
             .toList();
+
+        final currentPage =
+            int.tryParse(pagination?['current_page']?.toString() ?? '') ?? page;
+        final lastPage =
+            int.tryParse(pagination?['last_page']?.toString() ?? '') ??
+                currentPage;
+        final total =
+            int.tryParse(pagination?['total']?.toString() ?? '') ?? items.length;
+
+        return PaginatedMedicines(
+          items: items,
+          currentPage: currentPage,
+          lastPage: lastPage,
+          total: total,
+        );
       }
-      return [];
+      return null;
     } catch (e) {
-      debugPrint('Error Fetch Medicines: $e');
-      return [];
+      debugPrint('Error Fetch Medicines Page: $e');
+      return null;
     }
+  }
+
+  /// Ambil daftar obat publik dengan filter opsional.
+  static Future<List<Medicine>> getMedicines({
+    String? search,
+    int? kategoriId,
+    int perPage = 50,
+  }) async {
+    final result = await getMedicinesPage(
+      search: search,
+      kategoriId: kategoriId,
+      page: 1,
+      perPage: perPage,
+    );
+    return result?.items ?? [];
   }
 
   /// Ambil daftar kategori obat publik.

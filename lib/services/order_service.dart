@@ -5,6 +5,7 @@ import '../models/order.dart';
 import '../screens/midtrans_screen.dart';
 import 'api_service.dart';
 import 'cart_service.dart';
+import 'home_cache_service.dart';
 
 /// Hasil checkout yang dikembalikan ke caller.
 class CheckoutResult {
@@ -57,6 +58,7 @@ class OrderService {
       final order = Order.fromJson(createRes.data!);
       final boughtIds = selectedItems.map((e) => e.id).toList();
       await CartService.removeItems(boughtIds);
+      HomeCacheService.instance.invalidateCatalogAndRecommendations();
 
       if (metodePembayaran == 'cash') {
         return CheckoutResult(
