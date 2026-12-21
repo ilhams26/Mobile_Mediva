@@ -9,6 +9,7 @@ import '../services/order_service.dart';
 import '../services/prescription_lock_resolver.dart';
 import '../utils/confirm_dialog.dart';
 import '../utils/currency_formatter.dart';
+import '../widgets/mediva_empty_state.dart';
 import '../widgets/protected_resep_image.dart';
 import '../widgets/shimmer_skeleton.dart';
 import 'upload_resep_screen.dart';
@@ -20,12 +21,14 @@ class CartScreen extends StatefulWidget {
     this.targetObatId,
     this.targetResepId,
     this.syncTrigger = 0,
+    this.onExploreMedicines,
   });
 
   final bool showBackButton;
   final int? targetObatId;
   final int? targetResepId;
   final int syncTrigger;
+  final VoidCallback? onExploreMedicines;
 
   @override
   State<CartScreen> createState() => _CartScreenState();
@@ -698,73 +701,59 @@ class _CartScreenState extends State<CartScreen> {
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: accentColor.withValues(alpha: 0.35)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Icon(statusIcon, size: 16, color: accentColor),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  rxStatus.badgeLabel,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: accentColor,
-                  ),
-                ),
+          Icon(statusIcon, size: 16, color: accentColor),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              rxStatus.badgeLabel,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: accentColor,
               ),
-              if (rxStatus.isLocked && !isPending)
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  onPressed: () => _uploadResepForItem(item),
-                  icon: const Icon(Icons.upload_file, size: 15),
-                  label: Text(
-                    isRejected ? 'Upload Ulang' : 'Upload Resep',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              if (isPending)
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  onPressed: _isSyncingReseps
-                      ? null
-                      : () => _loadCartAndVerifyReseps(targetObatId: item.id),
-                  icon: const Icon(Icons.refresh, size: 15),
-                  label: const Text(
-                    'Cek Status',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            rxStatus.description,
-            style: TextStyle(
-              fontSize: 11.5,
-              color: Colors.grey.shade700,
-              height: 1.35,
             ),
           ),
+          if (rxStatus.isLocked && !isPending)
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 2,
+                ),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: () => _uploadResepForItem(item),
+              icon: const Icon(Icons.upload_file, size: 15),
+              label: Text(
+                isRejected ? 'Upload Ulang' : 'Upload Resep',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          if (isPending)
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 2,
+                ),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onPressed: _isSyncingReseps
+                  ? null
+                  : () => _loadCartAndVerifyReseps(targetObatId: item.id),
+              icon: const Icon(Icons.refresh, size: 15),
+              label: const Text(
+                'Cek Status',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+            ),
         ],
       ),
     );
@@ -803,33 +792,29 @@ class _CartScreenState extends State<CartScreen> {
       body: isLoading
           ? const CartListSkeleton()
           : cartItems.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (_statusBannerMessage != null)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 12,
-                          ),
-                          child: _buildTopVerificationBanner(),
+              ? Column(
+                  children: [
+                    if (_statusBannerMessage != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 12,
                         ),
-                      Icon(
-                        Icons.remove_shopping_cart,
-                        size: 80,
-                        color: Colors.grey.shade400,
+                        child: _buildTopVerificationBanner(),
                       ),
-                      const SizedBox(height: 16),
-                      Text(
-                        "Keranjangmu masih kosong",
-                        style: TextStyle(
-                          fontSize: 16,
-                          color: Colors.grey.shade600,
-                        ),
+                    Expanded(
+                      child: MedivaEmptyState(
+                        title: 'Keranjangmu Masih Kosong',
+                        subtitle:
+                            'Yuk, cari obat dan kebutuhan kesehatan pilihanmu di katalog Mediva.',
+                        actionLabel: 'Jelajahi Obat',
+                        onAction: widget.onExploreMedicines ??
+                            (widget.showBackButton
+                                ? () => Navigator.pop(context)
+                                : null),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 )
               : RefreshIndicator(
                   onRefresh: () => _loadCartAndVerifyReseps(),
@@ -937,45 +922,12 @@ class _CartScreenState extends State<CartScreen> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          Row(
-                                            children: [
-                                              Expanded(
-                                                child: Text(
-                                                  item.nama,
-                                                  style: const TextStyle(
-                                                    fontWeight: FontWeight.bold,
-                                                    fontSize: 16,
-                                                  ),
-                                                ),
-                                              ),
-                                              if (item.isObatKeras)
-                                                Container(
-                                                  margin: const EdgeInsets.only(
-                                                    left: 6,
-                                                  ),
-                                                  padding: const EdgeInsets
-                                                      .symmetric(
-                                                    horizontal: 6,
-                                                    vertical: 2,
-                                                  ),
-                                                  decoration: BoxDecoration(
-                                                    color: Colors.red
-                                                        .withValues(alpha: 0.1),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                            6),
-                                                  ),
-                                                  child: const Text(
-                                                    'K',
-                                                    style: TextStyle(
-                                                      color: Colors.red,
-                                                      fontWeight:
-                                                          FontWeight.bold,
-                                                      fontSize: 11,
-                                                    ),
-                                                  ),
-                                                ),
-                                            ],
+                                          Text(
+                                            item.nama,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 16,
+                                            ),
                                           ),
                                           const SizedBox(height: 5),
                                           Text(

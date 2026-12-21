@@ -19,7 +19,7 @@ class AutoScrollRecommendations extends StatefulWidget {
   });
 
   final List<Medicine> items;
-  final void Function(Medicine obat) onTapMedicine;
+  final void Function(Medicine obat, String heroTag) onTapMedicine;
 
   @override
   State<AutoScrollRecommendations> createState() =>
@@ -146,6 +146,7 @@ class _AutoScrollRecommendationsState extends State<AutoScrollRecommendations> {
         itemBuilder: (context, index) {
           final obat = items[index];
           final imageUrl = obat.fotoUrl;
+          final heroTag = 'obat-rec-${obat.id}-$index';
 
           return Padding(
             padding: const EdgeInsets.only(right: _cardGap),
@@ -157,7 +158,7 @@ class _AutoScrollRecommendationsState extends State<AutoScrollRecommendations> {
                 clipBehavior: Clip.antiAlias,
                 elevation: 0,
                 child: InkWell(
-                  onTap: () => widget.onTapMedicine(obat),
+                  onTap: () => widget.onTapMedicine(obat, heroTag),
                   borderRadius: BorderRadius.circular(14),
                   child: Ink(
                     decoration: BoxDecoration(
@@ -185,27 +186,38 @@ class _AutoScrollRecommendationsState extends State<AutoScrollRecommendations> {
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
-                              Container(
-                                color: isDark
-                                    ? const Color(0xFF252A33)
-                                    : const Color(0xFFF3F8FF),
-                                child: imageUrl != null
-                                    ? Image.network(
-                                        imageUrl,
-                                        headers: ApiConfig.imageHeaders,
-                                        width: double.infinity,
-                                        fit: BoxFit.cover,
-                                        loadingBuilder: (
-                                          context,
-                                          child,
-                                          loadingProgress,
-                                        ) {
-                                          if (loadingProgress == null) {
-                                            return child;
-                                          }
-                                          return const ImageShimmerBox();
-                                        },
-                                        errorBuilder: (_, __, ___) => Center(
+                              Hero(
+                                tag: heroTag,
+                                child: Container(
+                                  color: isDark
+                                      ? const Color(0xFF252A33)
+                                      : const Color(0xFFF3F8FF),
+                                  child: imageUrl != null
+                                      ? Image.network(
+                                          imageUrl,
+                                          headers: ApiConfig.imageHeaders,
+                                          width: double.infinity,
+                                          fit: BoxFit.cover,
+                                          loadingBuilder: (
+                                            context,
+                                            child,
+                                            loadingProgress,
+                                          ) {
+                                            if (loadingProgress == null) {
+                                              return child;
+                                            }
+                                            return const ImageShimmerBox();
+                                          },
+                                          errorBuilder: (_, __, ___) => Center(
+                                            child: Icon(
+                                              Icons.medication_rounded,
+                                              size: 34,
+                                              color: colorScheme.primary
+                                                  .withValues(alpha: 0.45),
+                                            ),
+                                          ),
+                                        )
+                                      : Center(
                                           child: Icon(
                                             Icons.medication_rounded,
                                             size: 34,
@@ -213,15 +225,7 @@ class _AutoScrollRecommendationsState extends State<AutoScrollRecommendations> {
                                                 .withValues(alpha: 0.45),
                                           ),
                                         ),
-                                      )
-                                    : Center(
-                                        child: Icon(
-                                          Icons.medication_rounded,
-                                          size: 34,
-                                          color: colorScheme.primary
-                                              .withValues(alpha: 0.45),
-                                        ),
-                                      ),
+                                ),
                               ),
                               if (obat.isObatKeras)
                                 Positioned(

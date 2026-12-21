@@ -215,7 +215,8 @@ class _ProtectedResepImageState extends State<ProtectedResepImage> {
   }
 }
 
-/// Dialog pratinjau foto resep dokter terproteksi (dengan autentikasi Sanctum).
+/// Dialog pratinjau foto resep dokter terproteksi (dengan autentikasi Sanctum)
+/// dan dukungan pinch-to-zoom menggunakan InteractiveViewer.
 Future<void> showProtectedResepPreviewDialog(
   BuildContext context, {
   required int resepId,
@@ -224,71 +225,136 @@ Future<void> showProtectedResepPreviewDialog(
 }) {
   return showDialog<void>(
     context: context,
-    builder: (dialogContext) {
-      return Dialog(
-        insetPadding: const EdgeInsets.all(20),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+    builder: (dialogContext) => _ProtectedResepZoomDialog(
+      resepId: resepId,
+      statusLabel: statusLabel,
+      imageUrl: imageUrl,
+    ),
+  );
+}
+
+class _ProtectedResepZoomDialog extends StatefulWidget {
+  const _ProtectedResepZoomDialog({
+    required this.resepId,
+    this.statusLabel,
+    this.imageUrl,
+  });
+
+  final int resepId;
+  final String? statusLabel;
+  final String? imageUrl;
+
+  @override
+  State<_ProtectedResepZoomDialog> createState() =>
+      _ProtectedResepZoomDialogState();
+}
+
+class _ProtectedResepZoomDialogState extends State<_ProtectedResepZoomDialog> {
+  final TransformationController _transformationController =
+      TransformationController();
+
+  @override
+  void dispose() {
+    _transformationController.dispose();
+    super.dispose();
+  }
+
+  void _resetZoom() {
+    _transformationController.value = Matrix4.identity();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Dialog(
+      insetPadding: const EdgeInsets.all(18),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Foto Resep #${widget.resepId}',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      if (widget.statusLabel != null &&
+                          widget.statusLabel!.isNotEmpty)
                         Text(
-                          'Foto Resep #$resepId',
+                          widget.statusLabel!,
                           style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                            color: Colors.grey,
                           ),
                         ),
-                        if (statusLabel != null && statusLabel.isNotEmpty)
-                          Text(
-                            statusLabel,
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Colors.grey,
-                            ),
-                          ),
-                      ],
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Tutup',
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 380),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  color: colorScheme.surfaceContainerHighest
+                      .withValues(alpha: 0.35),
+                  child: InteractiveViewer(
+                    transformationController: _transformationController,
+                    minScale: 1.0,
+                    maxScale: 4.0,
+                    boundaryMargin: const EdgeInsets.all(20),
+                    child: ProtectedResepImage(
+                      resepId: widget.resepId,
+                      imageUrl: widget.imageUrl,
+                      fit: BoxFit.contain,
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.of(dialogContext).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 360),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: ProtectedResepImage(
-                    resepId: resepId,
-                    imageUrl: imageUrl,
-                    fit: BoxFit.contain,
-                  ),
                 ),
               ),
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const Icon(Icons.zoom_in_rounded, size: 16, color: Colors.grey),
+                const SizedBox(width: 5),
+                const Expanded(
+                  child: Text(
+                    'Cubit untuk memperbesar foto',
+                    style: TextStyle(fontSize: 11.5, color: Colors.grey),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _resetZoom,
+                  child: const Text('Reset Zoom'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
                   child: const Text('Tutup'),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 }

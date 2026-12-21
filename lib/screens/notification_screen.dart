@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/notification_item.dart';
 import '../services/api_service.dart';
+import '../widgets/mediva_empty_state.dart';
 import '../widgets/shimmer_skeleton.dart';
 import 'cart_screen.dart';
 
@@ -169,22 +170,13 @@ class _NotificationScreenState extends State<NotificationScreen> {
       body: isLoading
           ? const NotificationListSkeleton()
           : notifications.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.notifications_off_outlined,
-                        size: 80,
-                        color: Colors.grey.shade400,
-                      ),
-                      const SizedBox(height: 15),
-                      const Text(
-                        "Belum ada notifikasi",
-                        style: TextStyle(fontSize: 16, color: Colors.grey),
-                      ),
-                    ],
-                  ),
+              ? MedivaEmptyState(
+                  title: 'Belum Ada Notifikasi',
+                  subtitle:
+                      'Pemberitahuan status pesanan dan validasi resep akan muncul di sini.',
+                  actionLabel: 'Kembali ke Beranda',
+                  actionIcon: Icons.arrow_back_rounded,
+                  onAction: () => Navigator.pop(context),
                 )
               : RefreshIndicator(
                   onRefresh: _fetchNotifications,

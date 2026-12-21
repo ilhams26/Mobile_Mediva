@@ -340,10 +340,13 @@ class _HomeScreenState extends State<HomeScreen>
                         : medicines.take(6).toList();
                     return AutoScrollRecommendations(
                       items: displayedRecommendations,
-                      onTapMedicine: (obat) => Navigator.push(
+                      onTapMedicine: (obat, heroTag) => Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (context) => ObatDetailScreen(obat: obat),
+                          builder: (context) => ObatDetailScreen(
+                            obat: obat,
+                            heroTag: heroTag,
+                          ),
                         ),
                       ),
                     );
@@ -613,6 +616,7 @@ class _HomeScreenState extends State<HomeScreen>
   }) {
     final imageUrl = obat.fotoUrl;
     final bool isOutOfStock = obat.stokTotal <= 0;
+    final String heroTag = 'obat-catalog-${obat.id}';
 
     return Material(
       color: colorScheme.surface,
@@ -622,7 +626,10 @@ class _HomeScreenState extends State<HomeScreen>
         onTap: () => Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (context) => ObatDetailScreen(obat: obat),
+            builder: (context) => ObatDetailScreen(
+              obat: obat,
+              heroTag: heroTag,
+            ),
           ),
         ),
         borderRadius: BorderRadius.circular(14),
@@ -654,28 +661,39 @@ class _HomeScreenState extends State<HomeScreen>
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      Container(
-                        color: isDark
-                            ? const Color(0xFF252A33)
-                            : const Color(0xFFF3F8FF),
-                        child: imageUrl != null
-                            ? Image.network(
-                                imageUrl,
-                                headers: ApiConfig.imageHeaders,
-                                width: double.infinity,
-                                fit: BoxFit.cover,
-                                loadingBuilder: (
-                                  context,
-                                  child,
-                                  loadingProgress,
-                                ) {
-                                  if (loadingProgress == null) {
-                                    return child;
-                                  }
-                                  return const ImageShimmerBox();
-                                },
-                                errorBuilder: (context, error, stackTrace) =>
-                                    Center(
+                      Hero(
+                        tag: heroTag,
+                        child: Container(
+                          color: isDark
+                              ? const Color(0xFF252A33)
+                              : const Color(0xFFF3F8FF),
+                          child: imageUrl != null
+                              ? Image.network(
+                                  imageUrl,
+                                  headers: ApiConfig.imageHeaders,
+                                  width: double.infinity,
+                                  fit: BoxFit.cover,
+                                  loadingBuilder: (
+                                    context,
+                                    child,
+                                    loadingProgress,
+                                  ) {
+                                    if (loadingProgress == null) {
+                                      return child;
+                                    }
+                                    return const ImageShimmerBox();
+                                  },
+                                  errorBuilder: (context, error, stackTrace) =>
+                                      Center(
+                                    child: Icon(
+                                      Icons.medication_rounded,
+                                      size: 46,
+                                      color: colorScheme.primary
+                                          .withValues(alpha: 0.42),
+                                    ),
+                                  ),
+                                )
+                              : Center(
                                   child: Icon(
                                     Icons.medication_rounded,
                                     size: 46,
@@ -683,15 +701,7 @@ class _HomeScreenState extends State<HomeScreen>
                                         .withValues(alpha: 0.42),
                                   ),
                                 ),
-                              )
-                            : Center(
-                                child: Icon(
-                                  Icons.medication_rounded,
-                                  size: 46,
-                                  color: colorScheme.primary
-                                      .withValues(alpha: 0.42),
-                                ),
-                              ),
+                        ),
                       ),
                       if (obat.isObatKeras)
                         Positioned(

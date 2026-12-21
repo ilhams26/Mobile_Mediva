@@ -45,7 +45,11 @@ class _MainScreenState extends State<MainScreen> {
     });
   }
 
-  Widget _buildCartNavIcon(int count, ColorScheme colorScheme, {required bool active}) {
+  Widget _buildCartNavIcon(
+    int count,
+    ColorScheme colorScheme, {
+    required bool active,
+  }) {
     final IconData iconData =
         active ? Icons.shopping_cart : Icons.shopping_cart_outlined;
 
@@ -85,29 +89,65 @@ class _MainScreenState extends State<MainScreen> {
   Widget _buildCurrentPage() {
     switch (_selectedIndex) {
       case 0:
-        return HomeScreen(onOpenCart: _openCart);
+        return KeyedSubtree(
+          key: const ValueKey<int>(0),
+          child: HomeScreen(onOpenCart: _openCart),
+        );
       case 1:
-        return CartScreen(
-          showBackButton: false,
-          targetObatId: _cartTargetObatId,
-          targetResepId: _cartTargetResepId,
-          syncTrigger: _cartSyncTrigger,
+        return KeyedSubtree(
+          key: const ValueKey<int>(1),
+          child: CartScreen(
+            showBackButton: false,
+            targetObatId: _cartTargetObatId,
+            targetResepId: _cartTargetResepId,
+            syncTrigger: _cartSyncTrigger,
+            onExploreMedicines: () => _onItemTapped(0),
+          ),
         );
       case 2:
-        return const OrderScreen();
+        return KeyedSubtree(
+          key: const ValueKey<int>(2),
+          child: OrderScreen(onExploreMedicines: () => _onItemTapped(0)),
+        );
       case 3:
-        return const ProfileScreen();
+        return KeyedSubtree(
+          key: const ValueKey<int>(3),
+          child: ProfileScreen(onOpenOrders: () => _onItemTapped(2)),
+        );
       default:
-        return HomeScreen(onOpenCart: _openCart);
+        return KeyedSubtree(
+          key: const ValueKey<int>(0),
+          child: HomeScreen(onOpenCart: _openCart),
+        );
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final reducedMotion = MediaQuery.disableAnimationsOf(context);
 
     return Scaffold(
-      body: _buildCurrentPage(),
+      body: reducedMotion
+          ? _buildCurrentPage()
+          : AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, animation) {
+                return FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 0.02),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
+                  ),
+                );
+              },
+              child: _buildCurrentPage(),
+            ),
       bottomNavigationBar: ValueListenableBuilder<int>(
         valueListenable: CartService.cartCountNotifier,
         builder: (context, cartCount, _) {

@@ -20,25 +20,34 @@ class CartService {
   // Tambah obat ke keranjang. Jika sudah ada, qty bertambah 1.
   // Obat keras otomatis masuk keranjang dalam keadaan tidak terpilih (terkunci)
   // sampai resep yang sesuai diverifikasi disetujui oleh Backend.
-  static Future<void> addToCart(Medicine medicine, {int? resepId}) async {
+  static Future<void> addToCart(
+    Medicine medicine, {
+    int? resepId,
+    int quantity = 1,
+  }) async {
     final items = await getCart();
+    final safeQty = quantity < 1 ? 1 : quantity;
 
     final index = items.indexWhere((item) => item.id == medicine.id);
 
     if (index != -1) {
-      if (items[index].qty < medicine.stokTotal) {
-        items[index].qty++;
-      }
+      final targetQty = items[index].qty + safeQty;
+      items[index].qty = medicine.stokTotal > 0
+          ? targetQty.clamp(1, medicine.stokTotal)
+          : targetQty;
       if (resepId != null) {
         items[index].resepId = resepId;
       }
     } else {
+      final initialQty = medicine.stokTotal > 0
+          ? safeQty.clamp(1, medicine.stokTotal)
+          : 1;
       items.add(CartItem(
         id: medicine.id,
         nama: medicine.nama,
         harga: medicine.harga,
         jenis: medicine.jenis,
-        qty: 1,
+        qty: initialQty,
         stokTotal: medicine.stokTotal,
         selected: !medicine.isObatKeras,
         resepId: resepId,
@@ -53,9 +62,11 @@ class CartService {
   /// disetujui staf dan diverifikasi dari Backend.
   static Future<void> ensureItemWithResep(
     Medicine medicine,
-    int resepId,
-  ) async {
+    int resepId, {
+    int quantity = 1,
+  }) async {
     final items = await getCart();
+    final safeQty = quantity < 1 ? 1 : quantity;
     final index = items.indexWhere((item) => item.id == medicine.id);
 
     if (index != -1) {
@@ -64,12 +75,15 @@ class CartService {
         items[index].selected = false;
       }
     } else {
+      final initialQty = medicine.stokTotal > 0
+          ? safeQty.clamp(1, medicine.stokTotal)
+          : 1;
       items.add(CartItem(
         id: medicine.id,
         nama: medicine.nama,
         harga: medicine.harga,
         jenis: medicine.jenis,
-        qty: 1,
+        qty: initialQty,
         stokTotal: medicine.stokTotal,
         selected: !medicine.isObatKeras,
         resepId: resepId,
